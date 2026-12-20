@@ -26,6 +26,10 @@ Profile accepts a target job and up to 24 comma-separated skills. You can turn o
 
 Open **Details** to read the employer's description and follow the external link. **Save** records private interest. **Log application** and subsequent stage changes are manual entries, with editable notes. An interview status reflects what the seeker entered. There is no automatic application, employer messaging, or inferred recruiter interest. Missing openings stay in history. If a board is unavailable, the UI treats availability as unknown.
 
+## Free interview practice
+
+Visit [the interview kit](https://anti-jobster.vercel.app/promo) or open `/promo` locally. Enter `ASIANLIVES` for the Asian Lives Matter promo. Anyone can use it without an account. There is no paid entitlement or identity check. The worksheet stays in tab memory until you leave. Print it or download the text file to keep your answers. Run `node tests/promo.mjs --production` for the signed-out release checks.
+
 ## Connect Clerk
 
 The app uses the official [Next.js Clerk SDK](https://clerk.com/docs/nextjs/getting-started/quickstart). The existing workspace already has a development instance. On a clean copy without keys, one option is to provision a new, claimable development instance using [Clerk accountless setup](https://clerk.com/blog/accountless-setup-clerk-init-nextjs).
