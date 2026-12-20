@@ -16,6 +16,8 @@ import {
   SlidersHorizontal,
   Sparkles,
   UserRound,
+  Volume2,
+  VolumeX,
   X,
   Check,
   RefreshCw,
@@ -23,6 +25,8 @@ import {
 import { rankJobs } from '../lib/rank'
 import { defaultFilters, type Job, type Source, type Change, type Filters } from '../lib/types'
 import { useAccount } from './useAccount'
+import { useDeckMotion } from './useDeckMotion'
+import { useSounds } from './sounds'
 import { Hint, Sky, Logo } from './art'
 import { Details, FeedInfo, FilterForm, Listing, Modal, ProfileForm, Tracking } from './panels'
 
@@ -52,12 +56,14 @@ function Brand() {
   )
 }
 function DeckCard({
+  card,
   job,
   signal,
   index,
   choose,
   details,
 }: {
+  card: React.RefObject<HTMLElement | null>
   job: Job
   signal: string[]
   index: number
@@ -66,7 +72,6 @@ function DeckCard({
 }) {
   const pos = useRef<{ x: number; y: number; id: number } | null>(null)
   const drag = useRef(false)
-  const card = useRef<HTMLElement>(null)
   function start(e: ReactPointerEvent<HTMLElement>) {
     if (e.button !== 0 || !e.isPrimary) return
     drag.current = false
@@ -81,7 +86,8 @@ function DeckCard({
     if (!drag.current && (Math.abs(x) < 6 || Math.abs(y) > Math.abs(x))) return
     drag.current = true
     node.style.transition = 'none'
-    node.style.transform = 'translate(' + x + 'px,' + y * 0.18 + 'px) rotate(' + x / 16 + 'deg)'
+    const tilt = Math.max(-14, Math.min(14, x / 16))
+    node.style.transform = `translate3d(${x}px, ${y * 0.18}px, 0) rotate(${tilt}deg)`
     node.style.setProperty('--swipe', String(Math.min(1, Math.abs(x) / 80)))
     node.dataset.swipe = x > 0 ? 'save' : 'pass'
   }
@@ -107,6 +113,7 @@ function DeckCard({
       onPointerMove={move}
       onPointerUp={(e) => end(e)}
       onPointerCancel={(e) => end(e, true)}
+      onLostPointerCapture={(e) => end(e, true)}
       onClick={() => {
         if (!drag.current) details()
       }}
@@ -149,6 +156,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
   const { state, change, status, warning, retry, dismiss } = useAccount(userId, database)
   const [page, setPage] = useState<Page>('Discover')
   const [popup, open] = useState<Popup | null>(null)
+  const sounds = useSounds(popup === 'Job details')
   const [target, setTarget] = useState<Job | null>(null)
   const [jobs, setJobs] = useState<Job[]>([])
   const [sources, setSources] = useState<Source[]>([])
@@ -223,6 +231,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
   }, [jobs, state, recent, sources])
   const current = ranked.find((r) => r.job.id === front) || ranked[0]
   const job = current?.job
+  const motion = useDeckMotion(page === 'Discover', state.revision)
   const next = ranked[0] === current ? ranked[1] : ranked[0]
   const saved = state.decisions
     .filter((d) => d.choice === 'save')
@@ -259,8 +268,10 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
     return true
   }
   function choose(save: boolean) {
-    if (!job || !ready) return
+    if (!job || !ready || motion.committed.current || motion.card.current?.dataset.id !== job.id) return
     if (!apply({ kind: 'choose', jobId: job.id, choice: save ? 'save' : 'pass' }, job)) return
+    sounds.play(save ? 'save' : 'pass')
+    motion.leave(save)
     // Keep the already-prepared second card in place while learning reorders the tail.
     pin(next?.job.id || '')
     setPhase((p) => p + 1)
@@ -269,12 +280,14 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
   }
   function reverse() {
     const prev = undo[0]
-    if (!prev || !ready) return
+    if (!prev || !ready || motion.committed.current) return
     if (!apply({ kind: 'choose', jobId: prev.id, choice: 'clear' })) return
     pin(prev.id)
+    motion.undo()
     setPhase((p) => Math.max(0, p - 1))
     setUndo(undo.slice(1))
     setLastAction('Undid last swipe')
+    return true
   }
   function toggle() {
     if (!target || !ready) return
@@ -283,6 +296,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
       return
     }
     if (!apply({ kind: 'choose', jobId: target.id, choice: isSaved ? 'clear' : 'save' }, target)) return
+    sounds.play(isSaved ? 'tap' : 'save')
     setUndo((items) => items.filter((j) => j.id !== target.id))
     notify(isSaved ? 'Removed from saved jobs' : 'Saved job')
   }
@@ -308,9 +322,12 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
         return
       if (e.key === 'ArrowRight') choose(true)
       else if (e.key === 'ArrowLeft') choose(false)
-      else if (e.key === 'ArrowUp' && job) view(job)
-      else if (e.key.toLowerCase() === 'z') reverse()
-      else return
+      else if (e.key === 'ArrowUp' && job) {
+        sounds.play('tap')
+        view(job)
+      } else if (e.key.toLowerCase() === 'z') {
+        if (reverse()) sounds.play('tap')
+      } else return
       e.preventDefault()
     }
     window.addEventListener('keydown', key)
@@ -423,7 +440,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
   ) : null
   const list = page === 'Saved' ? saved : applications.map((a) => byId.get(a.jobId) || a.snapshot)
   return (
-    <div className="workspace">
+    <div className="workspace" {...sounds.events}>
       <aside>
         <Brand />
         {nav}
@@ -456,10 +473,13 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
             </>
           )}
           {account}
+          <a className="privacyLink" href="/privacy" target="_blank" rel="noopener">
+            Privacy policy
+          </a>
         </div>
       </aside>
       <main>
-        <header>
+        <header className="soundHeader">
           <Brand />
           <h1>
             {page}
@@ -480,6 +500,24 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
           </h1>
           <div className="tools">
             {feeds}
+            <button
+              type="button"
+              className="soundSwitch"
+              aria-label="Sound effects"
+              aria-pressed={sounds.enabled}
+              title={
+                !sounds.available
+                  ? 'Sound unavailable'
+                  : sounds.enabled
+                    ? 'Mute sounds'
+                    : 'Enable sounds'
+              }
+              disabled={!sounds.available}
+              data-own-cue
+              onClick={sounds.toggle}
+            >
+              {sounds.enabled ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />}
+            </button>
             {page === 'Discover' && toolButtons}
             {page !== 'Discover' && <div className="mobileAccount">{account}</div>}
           </div>
@@ -516,11 +554,15 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
                     <div className="behind two" />
                     <DeckCard
                       key={job.id}
+                      card={motion.card}
                       job={job}
                       signal={current.reasons}
                       index={phase}
                       choose={choose}
-                      details={() => view(job)}
+                      details={() => {
+                        sounds.play('tap')
+                        view(job)
+                      }}
                     />
                     <div className="sr" aria-live="polite">
                       {lastAction}. {job.title} at {job.company}
@@ -529,6 +571,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
                   <div className="actions">
                     <button
                       className="btn pass"
+                      data-own-cue
                       onClick={() => choose(false)}
                       disabled={!ready}
                       aria-keyshortcuts="ArrowLeft"
@@ -546,6 +589,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
                     </button>
                     <button
                       className="btn save"
+                      data-own-cue
                       onClick={() => choose(true)}
                       disabled={!ready}
                       aria-keyshortcuts="ArrowRight"
@@ -710,6 +754,9 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
             )}
           </div>
         )}
+        <a className="privacyLink mobilePolicy" href="/privacy" target="_blank" rel="noopener">
+          Privacy policy
+        </a>
       </main>
       {message && (
         <div role="status" className="toast">

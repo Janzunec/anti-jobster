@@ -436,7 +436,7 @@ header .brand,
   position: relative;
   isolation: isolate;
 }
-.jobCard,
+:is(.jobCard, [data-flight]),
 .behind,
 .panel,
 .row {
@@ -458,7 +458,7 @@ header .brand,
   transform: rotate(4.4deg);
   background: #ffa7ae;
 }
-.jobCard {
+:is(.jobCard, [data-flight]) {
   position: relative;
   box-shadow: 3px 5px var(--ink);
   overflow: hidden;
@@ -466,15 +466,19 @@ header .brand,
   touch-action: pan-y;
   cursor: grab;
   transition: transform 0.19s ease-out;
-  animation: arrive 0.16s ease-out;
+  animation: arrive 0.36s cubic-bezier(0.18, 0.65, 0.3, 1);
 }
 .jobCard:active {
   cursor: grabbing;
 }
 @keyframes arrive {
   from {
-    scale: 0.985;
-    translate: 0 3px;
+    scale: 0.95;
+    translate: 0 13px;
+  }
+  72% {
+    scale: 1.005;
+    translate: 0 -1px;
   }
   to {
     scale: 1;
@@ -544,7 +548,7 @@ header .brand,
   color: var(--ink);
   font: 800 28px var(--display);
 }
-.jobCard .company .logo {
+:is(.jobCard, [data-flight]) .company .logo {
   margin-top: -30px;
 }
 .posted {
@@ -645,7 +649,7 @@ header .brand,
   border-radius: 20px;
   background: #faf9f8;
 }
-.jobCard .tags {
+:is(.jobCard, [data-flight]) .tags {
   max-height: 28px;
   overflow: hidden;
 }
@@ -1114,7 +1118,7 @@ input[type='checkbox'] {
   .listing .company {
     height: 48px;
   }
-  .jobCard .logo {
+  :is(.jobCard, [data-flight]) .logo {
     width: 52px;
     height: 52px;
   }
@@ -1161,7 +1165,7 @@ input[type='checkbox'] {
   .deck {
     max-width: 494px;
   }
-  .jobCard .tags {
+  :is(.jobCard, [data-flight]) .tags {
     display: none;
   }
   .sky {
@@ -1366,7 +1370,7 @@ input[type='checkbox'] {
   .behind.two {
     transform: rotate(3.6deg);
   }
-  .jobCard,
+  :is(.jobCard, [data-flight]),
   .behind {
     border-radius: 21px;
   }
@@ -1393,7 +1397,7 @@ input[type='checkbox'] {
     height: 28px;
     width: 25px;
   }
-  .jobCard .company .logo {
+  :is(.jobCard, [data-flight]) .company .logo {
     margin-top: -22px;
   }
   .posted {
@@ -1449,7 +1453,7 @@ input[type='checkbox'] {
     font-size: 12px;
     padding: 4px 8px;
   }
-  .jobCard .tags {
+  :is(.jobCard, [data-flight]) .tags {
     max-height: 27px;
   }
   .actions {
@@ -1555,8 +1559,8 @@ input[type='checkbox'] {
   .listing {
     padding: 0 15px 16px;
   }
-  .jobCard .tags,
-  .jobCard .reason {
+  :is(.jobCard, [data-flight]) .tags,
+  :is(.jobCard, [data-flight]) .reason {
     display: none;
   }
   .listing .company {
@@ -1623,7 +1627,7 @@ input[type='checkbox'] {
   .posted {
     font-size: 11.5px;
   }
-  .jobCard .company {
+  :is(.jobCard, [data-flight]) .company {
     gap: 9px;
   }
 }
@@ -1656,5 +1660,87 @@ input[type='checkbox'] {
   .sky svg {
     transform: scale(0.96);
     overflow: visible;
+  }
+}
+
+.soundSwitch {
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  color: var(--dim);
+  background: #f2f1ed;
+  transition:
+    background 120ms,
+    transform 120ms;
+}
+.soundSwitch[aria-pressed='true'] {
+  color: var(--ink);
+  background: #fff2b7;
+}
+.soundSwitch:not(:disabled):hover {
+  background: #e8e7e1;
+}
+.soundSwitch[aria-pressed='true']:hover {
+  background: var(--yellow);
+}
+.soundSwitch:not(:disabled):active {
+  transform: scale(0.94);
+}
+@media (max-width: 560px) {
+  .soundHeader .filters {
+    position: relative;
+  }
+  .soundHeader .filters b {
+    position: absolute;
+    top: -9px;
+    right: -9px;
+    min-width: 19px;
+    height: 19px;
+  }
+}
+@media (max-width: 375px) {
+  .soundHeader {
+    padding-inline: 3.75%;
+  }
+  .soundHeader .brand {
+    font-size: 5.85vw;
+    gap: 4px;
+    letter-spacing: -0.9px;
+  }
+  .soundHeader .brand img {
+    width: 30px;
+  }
+  .soundHeader .tools {
+    gap: 3px;
+  }
+  .soundHeader .mobileAccount .btn {
+    padding-inline: 8px;
+  }
+  .soundHeader .mobileAccount .user {
+    font-size: 12px;
+    gap: 5px;
+  }
+}
+
+.privacyLink {
+  display: inline-flex;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  margin-top: 13px;
+}
+.mobilePolicy {
+  display: none;
+}
+@media (max-width: 880px) {
+  .mobilePolicy {
+    display: flex;
+    justify-content: center;
+    margin: 0 auto 16px;
+    width: fit-content;
+    padding: 6px;
   }
 }

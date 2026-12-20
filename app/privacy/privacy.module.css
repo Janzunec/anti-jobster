@@ -1,0 +1,40 @@
+.page {
+  margin: 0;
+  padding: clamp(16px, 5vw, 68px) 16px;
+}
+.page article {
+  max-width: 740px;
+  margin: 0 auto;
+  background: #fffefa;
+  border: var(--line);
+  border-radius: 24px;
+  padding: clamp(22px, 6vw, 60px);
+  box-shadow: var(--shadow);
+}
+.page article img {
+  display: block;
+  margin: 32px 0 16px;
+}
+.page h1,
+.page h2 {
+  font: 800 clamp(34px, 6vw, 58px)/1.04 var(--display);
+  letter-spacing: -0.04em;
+}
+.page h2 {
+  font-size: clamp(23px, 4vw, 30px);
+  margin-top: 32px;
+}
+.page p {
+  line-height: 1.65;
+  margin-top: 12px;
+}
+.page a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 700;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
