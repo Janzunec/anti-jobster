@@ -1,3 +1,4 @@
+import { WebAnalytics } from './web-analytics'
 import { ClerkProvider } from '@clerk/nextjs'
 import { clerkConfigured, clerkProxy } from '../lib/session'
 import '@fontsource-variable/dm-sans/wght.css'
@@ -45,6 +46,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         ) : (
           children
         )}
+        {process.env.VERCEL_ENV === 'production' && <WebAnalytics />}
       </body>
     </html>
   )

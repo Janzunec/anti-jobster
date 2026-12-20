@@ -48,6 +48,13 @@ export default function Privacy() {
           boards without sending them your job history. Opening an employer link takes you to another
           site with its own privacy policy.
         </p>
+        <p>
+          We use <a href="https://vercel.com/docs/analytics/privacy-policy">Vercel Web Analytics</a> for
+          aggregate visits and page views on Discover, the interview kit and this policy. Reports can
+          include referring sites, countries, browsers and devices. We exclude sign-in and sign-up
+          routes, URLs with queries or fragments, and activity such as job searches, saves and
+          application updates.
+        </p>
         <h2>Retention and your choices</h2>
         <p>
           Signing out leaves your information in your account for later visits. Search records remain

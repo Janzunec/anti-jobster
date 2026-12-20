@@ -71,6 +71,10 @@ GRANT anti_jobster_member TO anti_jobster_app;
 4. For local account sync, put the pooled URL in `.env.local` and restart. For Vercel, import the source root as a Next.js project. Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, and the restricted `DATABASE_URL` in the relevant [environment](https://vercel.com/docs/environment-variables/managing-environment-variables). Use `npm ci` and the default [build command](https://vercel.com/docs/builds/configure-a-build) `npm run build`. Apply future migrations in a separate trusted release step before updating the runtime. Never point preview deployments at production user data.
 5. Leave the managed AJNEON variables unset for this option. Configure no production secrets in previews.
 
+## Web Analytics
+
+The production layout loads [Vercel Web Analytics](https://vercel.com/docs/analytics/quickstart) through `@vercel/analytics/next`. Enable standard Web Analytics in the project dashboard before deployment. No credentials or extra services are required. The client allows only the home, promo and privacy routes and checks the current URL, event URL and referrer. Pages with queries, fragments or authentication paths are excluded. There are no custom events, account IDs, form fields or job-level metrics. Swiping and switching in-page tabs do not count as additional page views. Keep this allowlist and the privacy page in sync when adding public routes.
+
 ## API and isolation
 
 | Route | Behavior |
@@ -107,7 +111,7 @@ The ranker receives job information, user-entered preferences and activity. It d
 
 ### Measured locally
 
-All 34 automated checks passed with isolated PostgreSQL 16, including cross-user writes, missing identities, pooled connection reuse, rollback and retries. The production build passed desktop and mobile Chrome tests at eight viewport sizes. The signed-in browser test used Clerk development and isolated PostgreSQL. The Vercel build separately verified the live Clerk instance and a rolled-back isolation check on the Neon pooler. The local sign-in exercise does not establish production delivery of verification emails.
+All 37 automated checks passed with isolated PostgreSQL 16, including cross-user writes, missing identities, pooled connection reuse, rollback and retries. The production build passed desktop and mobile Chrome tests at eight viewport sizes. The signed-in browser test used Clerk development and isolated PostgreSQL. The Vercel build separately verified the live Clerk instance and a rolled-back isolation check on the Neon pooler. The local sign-in exercise does not establish production delivery of verification emails.
 
 The public sample had 1,044 roles from 11 feeds, with 1,035 after initial deduplication. On this Mac, local re-ranking took 2.40 ms at p95 across 100 measured changes after warmup. A separate signed-out Chrome run on Vercel measured 17.1 ms at p95 from button click to the next animation-frame opportunity, with the next role present and zero additional catalog requests across 70 measured changes. That timing excludes database acknowledgement and does not measure physical display latency.
 
