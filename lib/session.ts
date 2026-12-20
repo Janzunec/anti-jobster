@@ -1,9 +1,14 @@
 import { auth } from '@clerk/nextjs/server'
+import { allowClerk } from './clerk-config'
 
 // Public discovery works even on a fresh checkout. No demo user is ever trusted.
-export const clerkConfigured = Boolean(
-  process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY,
-)
+export const clerkConfigured = allowClerk({
+  publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+  secretKey: process.env.CLERK_SECRET_KEY,
+  vercelEnv: process.env.VERCEL_ENV,
+  targetEnv: process.env.VERCEL_TARGET_ENV,
+})
+
 export async function seekerSession() {
   if (!clerkConfigured) return null
   const { userId, isAuthenticated, has } = await auth()

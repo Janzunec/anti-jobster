@@ -1,3 +1,4 @@
+import { databaseUrl } from './database.mjs'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { Prisma, PrismaClient } from '../generated/prisma/client'
 import { defaultFilters, emptyState, type Change, type Job, type State } from './types'
@@ -6,7 +7,7 @@ import { filterSchema } from './changes'
 type Tx = Prisma.TransactionClient
 const globalDB = globalThis as typeof globalThis & { antiJobster?: PrismaClient }
 function client() {
-  const connectionString = process.env.DATABASE_URL
+  const connectionString = databaseUrl()
   if (!connectionString) throw Error('Postgres unavailable')
   return (globalDB.antiJobster ??= new PrismaClient({
     adapter: new PrismaPg({

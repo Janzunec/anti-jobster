@@ -1,3 +1,4 @@
+import { databaseUrl } from '../../../lib/database.mjs'
 import { seekerSession } from '../../../lib/session'
 import { Conflict, NotAvailable, readState, writeChange } from '../../../lib/store'
 import { mutation } from '../../../lib/changes'
@@ -14,13 +15,14 @@ async function handle(request?: Request) {
   const session = await seekerSession()
   if (!session) return reply({ error: 'Sign in to sync your account.' }, 401)
   const { userId, gold } = session
-  if (!process.env.DATABASE_URL)
+  if (!databaseUrl())
     return reply({ error: 'Shared storage isn’t configured.', unconfigured: true }, 503)
   try {
     if (!request) return reply({ userId, gold, state: await readState(userId) })
     if (request.headers.get('x-seeker') !== userId) return reply({ error: 'Session changed' }, 403)
     const origin = request.headers.get('origin')
-    if (origin && new URL(origin).host !== request.headers.get('host'))
+    const protocol = process.env.VERCEL ? 'https:' : new URL(request.url).protocol
+    if (origin && origin !== protocol + '//' + request.headers.get('host'))
       return reply({ error: 'Invalid origin' }, 403)
     if (request.headers.get('content-type')?.split(';')[0] !== 'application/json')
       return reply({ error: 'Expected JSON' }, 415)
