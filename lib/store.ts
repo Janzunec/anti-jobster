@@ -27,10 +27,14 @@ export async function asSeeker<T>(id: string, task: (tx: Tx) => Promise<T>) {
     async (tx) => {
       const [role] = await tx.$queryRaw<{ permitted: boolean }[]>`
       SELECT set_config('app.user_id', ${id}, true)::text AS identity,
+        set_config('TimeZone', 'UTC', true) AS timezone,
         NOT (rolsuper OR rolbypassrls OR rolcreaterole)
         AND pg_has_role(current_user, 'anti_jobster_member', 'USAGE')
         AND row_security_active('"Seeker"') AND row_security_active('"Decision"')
-        AND row_security_active('"Application"') AS permitted
+        AND row_security_active('"Application"') AND row_security_active('"SeekerSetup"')
+        AND row_security_active('aj_team') AND row_security_active('aj_member') AND row_security_active('aj_invite')
+        AND row_security_active('aj_opening') AND row_security_active('aj_thread')
+        AND row_security_active('aj_message') AND row_security_active('aj_receipt') AS permitted
       FROM pg_roles WHERE rolname=current_user`
       if (!role?.permitted) throw Error('Restricted DB login required')
       return task(tx)

@@ -1,4 +1,5 @@
 export type Job = {
+  teamId?: string
   id: string
   company: string
   source: string

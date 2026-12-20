@@ -1744,3 +1744,119 @@ input[type='checkbox'] {
     padding: 6px;
   }
 }
+
+/* Account and company context */
+.gate {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  text-align: center;
+  padding: 24px;
+}
+.workspaceSwitch {
+  border: 1.5px solid var(--hair);
+  border-radius: 12px;
+  padding: 10px 6px;
+  font-size: 14px;
+  min-height: 44px;
+  background: white;
+}
+.workspaceSwitch:hover,
+.profileLinks button:hover {
+  background: #fff5c8;
+}
+.workspaceSwitch .lucide {
+  width: 17px;
+}
+.teamName,
+.workspaceChoices span,
+.rowPrimary h3,
+.rowPrimary span,
+.description p,
+.listing {
+  overflow-wrap: anywhere;
+}
+.workspaceChoices .btn {
+  min-height: 56px;
+  justify-content: flex-start;
+  text-align: left;
+}
+.workspaceChoices .lucide:last-child,
+.profileLinks button .lucide:last-child {
+  margin-left: auto;
+}
+.profileLinks {
+  display: grid;
+  gap: 10px;
+}
+.profileLinks button {
+  display: flex;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 15px 20px;
+  gap: 15px;
+  min-height: 74px;
+  border-radius: 16px;
+  background: #fff;
+  border: var(--line);
+  box-shadow: 2px 3px var(--ink);
+}
+.profileLinks button:first-child {
+  background: #e5ddff;
+}
+.profileLinks button:first-child:hover {
+  background: #dbd0ff;
+}
+.profileLinks button small {
+  margin-top: 3px;
+}
+.directLogo {
+  background: var(--mint);
+  font-family: var(--display);
+  font-weight: 850;
+}
+.directBadge {
+  display: inline-flex;
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-weight: 750;
+  background: #fff2b7;
+  margin-top: 8px;
+}
+.discoveryTools {
+  flex-wrap: wrap;
+}
+@media (min-width: 881px) {
+  .signedNav {
+    gap: 4px;
+    margin: 17px 0;
+  }
+  .signedNav button {
+    min-height: 45px;
+    padding: 9px 13px;
+  }
+}
+@media (max-width: 880px) {
+  .workspaceSwitch {
+    display: none;
+  }
+  .signedNav button {
+    min-width: 0;
+    font-size: clamp(10px, 2.9vw, 12px);
+    letter-spacing: -0.3px;
+  }
+  .signedNav button:nth-child(3) {
+    flex: 1.28;
+  }
+}
+@media (max-width: 460px) {
+  .soundHeader .mobileAccount .user > span {
+    display: none;
+  }
+  .profileLinks button {
+    padding: 14px;
+  }
+}

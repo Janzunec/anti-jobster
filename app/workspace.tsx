@@ -2,6 +2,10 @@
 import { useAuth, UserButton, SignInButton, SignUpButton } from '@clerk/nextjs'
 import { useState, useEffect, useRef, useMemo, type PointerEvent as ReactPointerEvent } from 'react'
 import {
+  Building2,
+  MessagesSquare,
+  ArrowLeftRight,
+  Plus,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
@@ -22,6 +26,11 @@ import {
   Check,
   RefreshCw,
 } from 'lucide-react'
+import Hiring from './hiring/Hiring'
+import Inbox, { useUnread } from './inbox/Inbox'
+import Setup from './onboarding/Setup'
+import type { SetupData } from '../lib/setup'
+import { network, type Team, type Contact } from '../lib/network'
 import { rankJobs } from '../lib/rank'
 import { defaultFilters, type Job, type Source, type Change, type Filters } from '../lib/types'
 import { useAccount } from './useAccount'
@@ -30,8 +39,9 @@ import { useSounds } from './sounds'
 import { Hint, Sky, Logo } from './art'
 import { Details, FeedInfo, FilterForm, Listing, Modal, ProfileForm, Tracking } from './panels'
 
-type Page = 'Discover' | 'Saved' | 'Applications' | 'Profile'
+type Page = 'Discover' | 'Saved' | 'Applications' | 'Profile' | 'Inbox' | 'Hiring'
 type Popup =
+  | 'Workspaces'
   | 'Filters'
   | 'Job sources'
   | 'Job details'
@@ -44,6 +54,7 @@ const pages = [
   ['Discover', Compass],
   ['Saved', Heart],
   ['Applications', BriefcaseBusiness],
+  ['Inbox', MessagesSquare],
   ['Profile', UserRound],
 ] as const
 
@@ -124,14 +135,16 @@ function DeckCard({
     </article>
   )
 }
-function Account({ database }: { database: boolean }) {
+function Account({ database, invite }: { database: boolean; invite: boolean }) {
   return (
     <div className="fields">
-      <h2>Give your scrolling a job.</h2>
+      <h2>{invite ? 'Join a hiring team' : 'Give your scrolling a job.'}</h2>
       <p>
-        {database
-          ? 'Sign in to pick up where you left off. Guest activity stays in this tab and isn’t transferred.'
-          : 'Account sync needs a database connection. Changes in this preview last only until you reload or switch accounts.'}
+        {invite
+          ? 'Sign in or create your account to check the company, recruiter role and invitation before joining.'
+          : database
+            ? 'Sign in to pick up where you left off. Guest activity stays in this tab and isn’t transferred.'
+            : 'Account sync needs a database connection. Changes in this preview last only until you reload or switch accounts.'}
       </p>
       <SignInButton mode="modal">
         <button className="btn ink">
@@ -153,10 +166,26 @@ export default function Workspace(props: Props) {
   return props.clerk ? <SignedWorkspace {...props} /> : <Shell {...props} userId={null} />
 }
 function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
-  const { state, change, status, warning, retry, dismiss } = useAccount(userId, database)
+  const { state, change, status, warning, retry, dismiss, reload } = useAccount(userId, database)
   const [page, setPage] = useState<Page>('Discover')
   const [popup, open] = useState<Popup | null>(null)
   const sounds = useSounds(popup === 'Job details')
+  const signed = !!userId && database
+  const [setup, setSetup] = useState<SetupData | null>(null)
+  const [setupOpen, editSetup] = useState(false)
+  const [teams, setTeams] = useState<Team[]>([])
+  const [team, setTeam] = useState<Team | null>(null)
+  const [contact, setContact] = useState<Contact | null>(null)
+  const [invite, setInvite] = useState('')
+  const handoff = useRef('')
+  const [attempt, loadAgain] = useState(0)
+  const [unavailable, setUnavailable] = useState(false)
+  const [direct, setDirect] = useState(false)
+  const inHiring = page === 'Hiring' || !!team
+  const unread = useUnread(
+    signed && setup && !setupOpen && (!inHiring || team) ? userId : null,
+    team?.id,
+  )
   const [target, setTarget] = useState<Job | null>(null)
   const [jobs, setJobs] = useState<Job[]>([])
   const [sources, setSources] = useState<Source[]>([])
@@ -171,6 +200,124 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
   const [lastAction, setLastAction] = useState('')
   const signal = useRef<AbortController | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  function forgetInvite() {
+    handoff.current = ''
+    setInvite('')
+    try {
+      sessionStorage.removeItem('aj-join')
+    } catch {}
+    if (/^#(?:invite=|join)/.test(location.hash)) history.replaceState(null, '', location.pathname)
+  }
+  useEffect(() => {
+    // Invitation secrets never become a pathname, query string or a Clerk
+    // redirect URL. Hold one briefly in this tab across the sign-in redirect.
+    function invitation() {
+      let token = location.hash.match(/^#invite=([A-Za-z0-9_-]{43})$/)?.[1] || ''
+      if (token) {
+        try {
+          sessionStorage.setItem('aj-join', JSON.stringify({ token, until: Date.now() + 900000 }))
+          history.replaceState(null, '', '/#join')
+        } catch {}
+      } else if (location.hash === '#join' || signed) {
+        try {
+          const pending = JSON.parse(sessionStorage.getItem('aj-join') || 'null')
+          if (pending?.until > Date.now() && /^[A-Za-z0-9_-]{43}$/.test(pending.token))
+            token = pending.token
+          else sessionStorage.removeItem('aj-join')
+        } catch {}
+      }
+      if (!token && location.hash === '#join') token = handoff.current
+      if (token && clerk && database) {
+        handoff.current = token
+        setInvite(token)
+        if (!signed) open('Account')
+        else {
+          try {
+            sessionStorage.removeItem('aj-join')
+          } catch {}
+          setTeam(null)
+          setContact(null)
+          editSetup(false)
+          navigate('Hiring')
+        }
+      }
+      return token
+    }
+    const token = invitation()
+    window.addEventListener('hashchange', invitation)
+    const guard = new AbortController()
+    if (signed) {
+      setUnavailable(false)
+      Promise.all([
+        fetchSetup(guard.signal),
+        network<{ teams: Team[] }>(userId, { kind: 'teams' }, guard.signal),
+      ])
+        .then(([data, result]) => {
+          if (guard.signal.aborted) return
+          setSetup(data)
+          setTeams(result.teams)
+          if (token || handoff.current) return
+          if (data.shouldOnboard && data.step === 0 && result.teams.length) {
+            setTeam(result.teams[0])
+            setPage('Hiring')
+          } else if (data.shouldOnboard) editSetup(true)
+        })
+        .catch(() => {
+          if (!guard.signal.aborted) setUnavailable(true)
+        })
+    }
+    return () => {
+      guard.abort()
+      window.removeEventListener('hashchange', invitation)
+    }
+  }, [userId, attempt, signed])
+  async function fetchSetup(signal?: AbortSignal): Promise<SetupData> {
+    const res = await fetch('/api/setup', { cache: 'no-store', signal })
+    if (!res.ok) throw Error()
+    const result = await res.json()
+    if (result.userId !== userId) throw Error()
+    return result.setup
+  }
+  async function reviewSetup() {
+    if (status !== 'ready') return
+    try {
+      const data = await fetchSetup()
+      setSetup(data)
+      editSetup(true)
+      window.scrollTo(0, 0)
+    } catch {
+      notify('Couldn’t load your setup. Try again.')
+    }
+  }
+  function personal() {
+    forgetInvite()
+    setTeam(null)
+    setContact(null)
+    navigate('Discover')
+    if (setup?.shouldOnboard) editSetup(true)
+    void load()
+  }
+  function hiring(t: Team | null) {
+    forgetInvite()
+    setContact(null)
+    editSetup(false)
+    setTeam(t)
+    if (t) setTeams((old) => [...old.filter((x) => x.id !== t.id), t])
+    navigate('Hiring')
+  }
+  async function switcher() {
+    if (!signed) {
+      if (clerk) open('Account')
+      return
+    }
+    open('Workspaces')
+    try {
+      const data = await network<{ teams: Team[] }>(userId, { kind: 'teams' })
+      setTeams(data.teams)
+    } catch {
+      notify('Couldn’t update your workspaces. Try again.')
+    }
+  }
   async function load() {
     signal.current?.abort()
     const controller = new AbortController()
@@ -214,24 +361,32 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
     }
   }, [warning, status])
   const byId = useMemo(() => new Map(jobs.map((j) => [j.id, j])), [jobs])
-  const sourceFor = (job: Job) => sources.find((s) => s.company === job.company)
+  const sourceFor = (job: Job) =>
+    sources.find((s) =>
+      job.teamId ? s.source === 'Anti-Jobster' : s.company === job.company && s.source === job.source,
+    )
+  useEffect(() => {
+    if (loading || page !== 'Discover' || setupOpen || (signed && !setup)) return
+    const id = location.hash.match(/^#opening=(native-[0-9a-f-]{36})$/)?.[1]
+    if (!id) return
+    history.replaceState(null, '', location.pathname)
+    const item = byId.get(id)
+    if (item) view(item)
+    else notify('That posting isn’t available right now.')
+  }, [loading, page, setupOpen, setup, signed, byId])
   const ranked = useMemo(() => {
     const now = Date.now()
     const list = recent
       ? jobs.filter((j) => {
           const age = now - Date.parse(j.posted || '')
-          return (
-            age >= 0 &&
-            age < 604800000 &&
-            sources.some((s) => s.company === j.company && s.status === 'live')
-          )
+          return age >= 0 && age < 604800000 && sourceFor(j)?.status === 'live'
         })
       : jobs
-    return rankJobs(list, state)
-  }, [jobs, state, recent, sources])
+    return rankJobs(direct ? list.filter((j) => !!j.teamId) : list, state, setup)
+  }, [jobs, state, recent, sources, direct, setup])
   const current = ranked.find((r) => r.job.id === front) || ranked[0]
   const job = current?.job
-  const motion = useDeckMotion(page === 'Discover', state.revision)
+  const motion = useDeckMotion(page === 'Discover' && !setupOpen, state.revision)
   const next = ranked[0] === current ? ranked[1] : ranked[0]
   const saved = state.decisions
     .filter((d) => d.choice === 'save')
@@ -254,6 +409,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
   function navigate(p: Page) {
     open(null)
     setPage(p)
+    setContact(null)
     setSearch('')
     setMessage('')
     window.scrollTo(0, 0)
@@ -305,12 +461,15 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
       pin('')
       setUndo([])
       setRecent(false)
+      setDirect(false)
     }
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
         page !== 'Discover' ||
+        setupOpen ||
+        (signed && !setup) ||
         popup ||
         e.altKey ||
         e.metaKey ||
@@ -340,11 +499,12 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
     return (
       <article className="row" key={j.id}>
         <button className="rowPrimary" onClick={() => view(j)}>
-          <Logo company={j.company} />
+          <Logo company={j.company} direct={!!j.teamId} />
           <div>
             <h3>{j.title}</h3>
             <span>
               {j.company} · {j.location}
+              {j.teamId ? ' · Unverified company' : ''}
             </span>
             {stale && <small>{stale}</small>}
           </div>
@@ -369,9 +529,16 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
       </article>
     )
   }
+  const hiringPages = [
+    ['Hiring', Building2],
+    ['Inbox', MessagesSquare],
+  ] as const
   const nav = (
-    <nav aria-label="Main">
-      {pages.map(([name, Icon]) => (
+    <nav aria-label="Main" className={signed ? 'signedNav' : ''}>
+      {(inHiring
+        ? hiringPages.filter(([name]) => name !== 'Inbox' || !!team)
+        : pages.filter(([name]) => name !== 'Inbox' || signed)
+      ).map(([name, Icon]) => (
         <button
           key={name}
           onClick={() => navigate(name)}
@@ -379,9 +546,24 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
         >
           <Icon />
           <span>{name}</span>
+          {name === 'Inbox' && unread > 0 && (
+            <b aria-label={unread + ' unread conversations'}>{unread}</b>
+          )}
           {name === 'Saved' && saved.length > 0 && <b>{saved.length}</b>}
         </button>
       ))}
+      {inHiring && (
+        <>
+          <button onClick={switcher}>
+            <ArrowLeftRight />
+            <span>Workspaces</span>
+          </button>
+          <button onClick={personal}>
+            <UserRound />
+            <span>Personal</span>
+          </button>
+        </>
+      )}
     </nav>
   )
   const guest = !userId || !database
@@ -438,33 +620,101 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
       Sign in <ArrowUpRight />
     </button>
   ) : null
+  if (signed && !setup)
+    return (
+      <div className="workspace gate" {...sounds.events}>
+        <Brand />
+        {unavailable ? (
+          <>
+            <h2>Couldn’t open your workspace</h2>
+            <p>Your saved jobs and messages are still private.</p>
+            <button className="btn yellow" onClick={() => loadAgain((n) => n + 1)}>
+              Try again
+            </button>
+          </>
+        ) : (
+          <p role="status">Getting your workspace ready…</p>
+        )}
+        <UserButton />
+      </div>
+    )
+  if (signed && setup && setupOpen)
+    return (
+      <div {...sounds.events}>
+        <Setup
+          userId={userId}
+          initial={setup}
+          accountSlot={<UserButton />}
+          onDraft={setSetup}
+          onHire={() => hiring(teams[0] || null)}
+          onCancel={() => editSetup(false)}
+          onComplete={(data) => {
+            setSetup(data)
+            editSetup(false)
+            pin('')
+            setUndo([])
+            void reload()
+            navigate('Discover')
+          }}
+        />
+      </div>
+    )
   const list = page === 'Saved' ? saved : applications.map((a) => byId.get(a.jobId) || a.snapshot)
   return (
     <div className="workspace" {...sounds.events}>
       <aside>
         <Brand />
+        {signed && !inHiring && (
+          <button className="workspaceSwitch" onClick={switcher}>
+            <Building2 />
+            Hiring workspace
+            <ChevronDown />
+          </button>
+        )}
         {nav}
-        <section className="recents">
-          <h3>Recent saves</h3>
-          {!saved.length ? (
-            <div className="noSaves">
-              <div className="noteHeart">
-                <Heart />
-              </div>
-              <p>Swipe right on a job to keep it here.</p>
-            </div>
-          ) : (
-            saved.slice(0, 4).map((j) => (
-              <button key={j.id} className="mini" onClick={() => view(j)}>
-                <Logo company={j.company} />
-                <div>
-                  <strong>{j.company}</strong>
-                  <small>{j.title}</small>
-                </div>
+        {inHiring ? (
+          <section className="recents">
+            <h3>Hiring as</h3>
+            <strong className="teamName">{team?.name || 'New team'}</strong>
+            <small>
+              {team
+                ? team.role === 'owner'
+                  ? 'Company owner'
+                  : 'Recruiter'
+                : 'Create or join a company'}
+            </small>
+            {team && (
+              <button className="textBtn" onClick={switcher}>
+                <Plus /> Add a company
               </button>
-            ))
-          )}
-        </section>
+            )}
+          </section>
+        ) : (
+          <section className="recents">
+            <h3>Recent saves</h3>
+            {!saved.length ? (
+              <div className="noSaves">
+                <div className="noteHeart">
+                  <Heart />
+                </div>
+                <p>Swipe right on a job to keep it here.</p>
+              </div>
+            ) : (
+              saved.slice(0, 4).map((j) => (
+                <button key={j.id} className="mini" onClick={() => view(j)}>
+                  <Logo company={j.company} direct={!!j.teamId} />
+                  <div>
+                    <strong>
+                      {j.teamId ? 'Unverified · ' : ''}
+                      {j.company}
+                    </strong>
+                    <small>{j.title}</small>
+                  </div>
+                </button>
+              ))
+            )}
+          </section>
+        )}
         <div className="account">
           {guest && (
             <>
@@ -499,7 +749,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
             )}
           </h1>
           <div className="tools">
-            {feeds}
+            {!inHiring && page !== 'Inbox' && feeds}
             <button
               type="button"
               className="soundSwitch"
@@ -533,7 +783,25 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
         {userId && !database && (
           <div className="alert">Shared storage isn’t configured. Changes last until reload.</div>
         )}
-        {page === 'Discover' ? (
+        {page === 'Hiring' && signed ? (
+          <Hiring
+            key={team?.id || invite || 'new'}
+            userId={userId}
+            team={team}
+            inviteToken={invite || undefined}
+            onTeam={hiring}
+            onInbox={() => navigate('Inbox')}
+            onPersonal={personal}
+          />
+        ) : page === 'Inbox' && signed ? (
+          <Inbox
+            key={team?.id || contact?.jobId || 'personal'}
+            userId={userId}
+            team={team || undefined}
+            contact={contact}
+            onExit={() => navigate(team ? 'Hiring' : 'Discover')}
+          />
+        ) : page === 'Discover' ? (
           <section className="discover">
             <div className="deck">
               <div className="subtitle">
@@ -614,18 +882,18 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
                   <h2>
                     {!jobs.length
                       ? 'Feeds are unavailable'
-                      : count || recent
+                      : count || recent || direct
                         ? 'No more jobs in this view'
                         : 'You’re caught up!'}
                   </h2>
                   <p>
                     {!jobs.length
                       ? 'We couldn’t load any listings. Check job sources or try again.'
-                      : count || recent
+                      : count || recent || direct
                         ? 'Try a different search or relax a filter.'
                         : 'You’ve reviewed the available jobs. Check your saves or come back for new listings.'}
                   </p>
-                  {count || recent ? (
+                  {count || recent || direct ? (
                     <button
                       className="btn yellow"
                       onClick={() => filters({ ...defaultFilters, learn: f.learn })}
@@ -658,6 +926,18 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
                 >
                   Recent only · 7 days
                 </button>
+                {(direct || jobs.some((j) => j.teamId)) && (
+                  <button
+                    aria-pressed={direct}
+                    onClick={() => {
+                      setDirect(!direct)
+                      pin('')
+                      setUndo([])
+                    }}
+                  >
+                    Direct posts
+                  </button>
+                )}
                 {guest && (
                   <button className="guestNote" onClick={() => navigate('Profile')}>
                     {guestLabel}
@@ -676,6 +956,30 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
                     {guestLabel}. Changes last until reload.{' '}
                     {!database ? 'Shared storage isn’t configured.' : ''}
                   </p>
+                )}
+                {signed && (
+                  <div className="profileLinks">
+                    <button onClick={reviewSetup} disabled={status !== 'ready'}>
+                      <Sparkles />
+                      <span>
+                        {setup?.completed ? 'Edit job preferences' : 'Finish your setup'}
+                        <small>Goals, experience and work preferences</small>
+                      </span>
+                      <ChevronRight />
+                    </button>
+                    <button onClick={switcher}>
+                      <Building2 />
+                      <span>
+                        Hiring workspace<small>Manage a company or join a team</small>
+                      </span>
+                      <ChevronRight />
+                    </button>
+                  </div>
+                )}
+                {guest && clerk && (
+                  <button className="btn" onClick={() => open('Account')}>
+                    <Building2 /> Sign in to hire or join a company
+                  </button>
                 )}
                 <ProfileForm
                   key={JSON.stringify(state.profile)}
@@ -706,7 +1010,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
                     <h2>{page === 'Saved' ? 'Your shortlist' : 'Application tracker'}</h2>
                     <p>
                       {page === 'Saved'
-                        ? 'A save is private. Apply on the employer’s website.'
+                        ? 'Your saves are private. Open a role to contact a participating team or visit the employer’s site.'
                         : 'Track what you’ve submitted, interviews and next steps.'}
                     </p>
                   </div>
@@ -765,14 +1069,44 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
         </div>
       )}
       {popup && (
-        <Modal key={popup} title={popup} close={() => open(null)}>
+        <Modal
+          key={popup}
+          title={popup}
+          close={() => {
+            if (popup === 'Account' && (invite || location.hash.startsWith('#opening='))) {
+              forgetInvite()
+              history.replaceState(null, '', '/')
+            }
+            open(null)
+          }}
+        >
+          {popup === 'Workspaces' && (
+            <div className="fields workspaceChoices">
+              <button className="btn" onClick={personal}>
+                <UserRound /> Personal workspace
+              </button>
+              {teams.map((t) => (
+                <button className="btn" key={t.id} onClick={() => hiring(t)}>
+                  <Building2 />
+                  <span>
+                    {t.name}
+                    <small>{t.role === 'owner' ? 'Company owner' : 'Recruiter'}</small>
+                  </span>
+                  <ChevronRight />
+                </button>
+              ))}
+              <button className="btn yellow" onClick={() => hiring(null)}>
+                <Plus /> Create or join a company
+              </button>
+            </div>
+          )}
           {popup === 'Account' && (
             <div
               onClick={(e) => {
                 if ((e.target as HTMLElement).closest('button')) open(null)
               }}
             >
-              <Account database={database} />
+              <Account database={database} invite={!!invite} />
             </div>
           )}
           {popup === 'Filters' && <FilterForm initial={f} apply={filters} />}
@@ -784,6 +1118,18 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
               available={byId.has(target.id)}
               source={failure ? undefined : sourceFor(target)}
               toggle={toggle}
+              owned={teams.some((t) => t.id === target.teamId)}
+              contact={() => {
+                if (!signed) {
+                  if (clerk) {
+                    history.replaceState(null, '', '/#opening=' + target.id)
+                    open('Account')
+                  } else notify('Sign-in is unavailable.')
+                  return
+                }
+                navigate('Inbox')
+                setContact({ jobId: target.id, title: target.title, company: target.company })
+              }}
               app={tracked}
               signal={ranked.find((r) => r.job.id === target.id)?.reasons || []}
               track={() => open(tracked ? 'Update application' : 'Log application')}

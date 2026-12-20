@@ -9,5 +9,13 @@ export default clerkConfigured
     })
   : () => NextResponse.next()
 export const config = {
-  matcher: ['/', '/api/state', '/sign-in(.*)', '/sign-up(.*)', '/__clerk/:path*'],
+  matcher: [
+    '/',
+    '/api/state',
+    '/api/setup',
+    '/api/network',
+    '/sign-in(.*)',
+    '/sign-up(.*)',
+    '/__clerk/:path*',
+  ],
 }

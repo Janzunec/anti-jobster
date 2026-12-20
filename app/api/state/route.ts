@@ -2,7 +2,7 @@ import { databaseUrl } from '../../../lib/database.mjs'
 import { seekerSession } from '../../../lib/session'
 import { Conflict, NotAvailable, readState, writeChange } from '../../../lib/store'
 import { mutation } from '../../../lib/changes'
-import { findPublicJob } from '../../../lib/feeds'
+import { lookup } from '../../../lib/catalog'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 function reply(data: unknown, status = 200) {
@@ -34,7 +34,7 @@ async function handle(request?: Request) {
     const needsJob =
       (change.kind === 'choose' && change.choice !== 'clear') ||
       (change.kind === 'track' && change.stage !== 'clear')
-    const job = needsJob ? await findPublicJob(change.jobId, change.kind === 'choose') : undefined
+    const job = needsJob ? await lookup(change.jobId, change.kind === 'choose') : undefined
     const snapshot = job && (({ description, ...brief }) => brief)(job)
     return reply({ revision: await writeChange(userId, revision, change, snapshot, requestId) })
   } catch (e) {

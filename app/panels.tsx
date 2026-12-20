@@ -286,8 +286,9 @@ export function FeedInfo({
   return (
     <div className="fields">
       <p>
-        Openings from public employer boards. Listings refresh every 30 minutes while you’re here. Some
-        details are extracted from job descriptions and can be incomplete.
+        Public employer boards and postings from self-registered companies. Listings refresh every 30
+        minutes while you’re here. Some details are extracted from job descriptions and can be
+        incomplete.
       </p>
       <div>
         {sources.map((s) => (
@@ -333,7 +334,7 @@ export function Tracking({
     >
       <div className="fields">
         <div className="company">
-          <Logo company={job.company} />
+          <Logo company={job.company} direct={!!job.teamId} />
           <div>
             <strong>{job.title}</strong>
             <small>{job.company}</small>
@@ -390,15 +391,16 @@ export function Listing({
   return (
     <div className={'listing' + (detailed ? ' expanded' : '')}>
       <div className="company">
-        <Logo company={job.company} />
+        <Logo company={job.company} direct={!!job.teamId} />
         <strong>{job.company}</strong>
-        {job.posted && (
+        {job.posted && since(job.posted) && (
           <span className="posted">
             <Clock3 />
             {since(job.posted)}
           </span>
         )}
       </div>
+      {job.teamId && <span className="directBadge">Message team · Unverified company</span>}
       <h2 className={job.title.length > 38 ? 'longTitle' : ''}>{job.title}</h2>
       <div className="where">
         <MapPin />
@@ -461,6 +463,8 @@ export function Details({
   source,
   saved,
   toggle,
+  owned,
+  contact,
   track,
   app,
   signal,
@@ -469,6 +473,8 @@ export function Details({
   available: boolean
   source?: Source
   saved: boolean
+  owned: boolean
+  contact: () => void
   toggle: () => void
   track: () => void
   app?: Application
@@ -513,6 +519,12 @@ export function Details({
           <BriefcaseBusiness />
           {app ? 'Update application' : 'I applied · Log application'}
         </button>
+        {job.teamId && (
+          <p className="notice">
+            Self-registered company. We haven’t verified its identity or website. Don’t send money,
+            financial information or identity documents. Saving doesn’t contact this team.
+          </p>
+        )}
         <h3>From the employer</h3>
         {(text || (available ? 'Loading description…' : job.summary)).split(/\n+/).map((line, i) => (
           <p
@@ -532,9 +544,17 @@ export function Details({
             {saved ? 'Unsave' : 'Save'}
           </button>
         )}
-        <a className="btn yellow" href={job.url} rel="noreferrer noopener" target="_blank">
-          {active ? 'View & apply' : 'Original listing'} <ArrowUpRight />
-        </a>
+        {job.teamId ? (
+          active && (
+            <button className="btn yellow" disabled={owned} onClick={contact}>
+              {owned ? 'Your company' : 'Message team'} <ArrowUpRight />
+            </button>
+          )
+        ) : (
+          <a className="btn yellow" href={job.url} rel="noreferrer noopener" target="_blank">
+            {active ? 'View & apply' : 'Original listing'} <ArrowUpRight />
+          </a>
+        )}
       </div>
     </>
   )

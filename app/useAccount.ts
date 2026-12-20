@@ -105,6 +105,7 @@ export function useAccount(userId: string | null, database: boolean) {
     change,
     status,
     warning,
+    reload,
     retry: () => (queue.current.length ? drain() : reload()),
     dismiss: () => setWarning(''),
   }

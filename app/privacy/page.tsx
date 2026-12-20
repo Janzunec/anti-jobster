@@ -41,6 +41,27 @@ export default function Privacy() {
           kept in this browser. Interview practice answers stay on the page and are included in copies
           you choose to print or download.
         </p>
+        <h2>Setup, hiring and private conversations</h2>
+        <p>
+          We save setup drafts and the optional answers you choose to provide, including work history,
+          education, skills, availability and job preferences. You can review or change them in Profile.
+          Company teams cannot see those answers, your sign-in details, saves, passes or application
+          notes.
+        </p>
+        <p>
+          Company names, descriptions and websites can be shown publicly with published jobs. Company
+          profiles are self-registered and unverified. A company owner can manage openings, see the team
+          roster and create or revoke recruiter invitations. The first signed-in person who accepts a
+          valid invitation joins as a recruiter. Share the link privately. We keep its digest on the
+          server and may hold the link in your browser tab for up to 15 minutes while you sign in.
+        </p>
+        <p>
+          When you choose to start a conversation, we store the display name you enter, the role,
+          messages, timestamps and read status in Neon. The company owner and currently assigned
+          recruiter can see this history, including after reassignment or closure. Removed recruiters
+          lose access. Blocking a conversation stops replies and keeps the history. Messages are private
+          to the participants and are not end-to-end encrypted. Avoid sharing sensitive information.
+        </p>
         <h2>What other services receive</h2>
         <p>
           Vercel hosts the app. Vercel and Clerk may process network and device information, including
@@ -53,15 +74,16 @@ export default function Privacy() {
           aggregate visits and page views on Discover, the interview kit and this policy. Reports can
           include referring sites, countries, browsers and devices. We exclude sign-in and sign-up
           routes, URLs with queries or fragments, and activity such as job searches, saves and
-          application updates.
+          application updates. We never send setup answers, invitation codes or messages as analytics
+          events.
         </p>
         <h2>Retention and your choices</h2>
         <p>
-          Signing out leaves your information in your account for later visits. Search records remain
-          until removed or cleared. Removing a connected login or deleting a Clerk identity does not
-          automatically erase separate job records. To request access to or deletion of those records,
-          use the app support contact shown on the Google consent screen. Never include a password or a
-          verification code.
+          Signing out leaves your information in your account for later visits. Search, company and
+          messaging records remain until removed or cleared. Removing a connected login or deleting a
+          Clerk identity does not automatically erase separate job records. To request access to or
+          deletion of those records, use the app support contact shown on the Google consent screen.
+          Never include a password or a verification code.
         </p>
         <p>
           You can also revoke access through{' '}

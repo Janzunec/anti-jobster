@@ -1,4 +1,5 @@
 import type { Filters, Job, State } from './types'
+import type { SetupData } from './setup'
 
 type Ranked = { job: Job; reasons: string[] }
 type Candidate = Ranked & { score: number; field: string; related: boolean }
@@ -256,6 +257,7 @@ function describe(job: Job) {
   const body = ' ' + words(job.summary.replace(/\bgo\b(?![- ]to[- ]market)/gi, '')) + ' '
   const department = words(job.department)
   const company = words(job.company)
+  const native = job.id.startsWith('native-')
   const search = core + body + ' ' + company + ' | ' + department + ' '
   const roleInfo = role(title)
   const team = discipline(department)?.[0]
@@ -273,8 +275,8 @@ function describe(job: Job) {
     location,
     features,
     team,
-    key: [company, title, location].join('|'),
-    url: linkKey(job.url),
+    key: native ? job.id : [company, title, location].join('|'),
+    url: native ? '' : linkKey(job.url),
     mode: words(job.mode),
     type: words(job.type),
   }
@@ -359,7 +361,89 @@ function history(state: State, byId: Map<string, Job>) {
   return { ids, urls, keys, weights, signals }
 }
 
-function personalization(state: State, past: ReturnType<typeof history>) {
+// Availability only gets credit for a listed schedule. A missing shift is
+// neutral, as are unknown pay, seniority, employment type and work mode.
+const shiftPatterns = {
+  Daytime:
+    /\b(?:day|morning|first|1st) shifts?\b|\b(?:[5-9]|10|11)(?::\d\d)?\s*am\s*(?:[-–—]|to)\s*(?:12|[1-6])(?::\d\d)?\s*pm\b/i,
+  Evenings:
+    /\b(?:evening|swing|second|2nd) shifts?\b|\b[1-6](?::\d\d)?\s*pm\s*(?:[-–—]|to)\s*(?:[7-9]|10|11)(?::\d\d)?\s*pm\b/i,
+  Nights: /\b(?:night|overnight|third|3rd) shifts?\b|\d\s*pm\s*(?:[-–—]|to)\s*\d{1,2}(?::\d\d)?\s*am\b/i,
+  Weekends: /\b(?:weekends?|saturdays?|sundays?)\b/i,
+}
+
+function preferences(setup: SetupData) {
+  const areas = setup.locations.map(place).filter(Boolean)
+  const alternatives = setup.roles.map((label) => ({ label, ...role(words(label)) }))
+  const background = [setup.currentTitle, setup.education].map((value) => {
+    const text = words(value)
+    return { text, field: discipline(text)?.[0] }
+  })
+  const modes = new Set(setup.modes.map(words))
+  const types = new Set(setup.types.map(words))
+  const levels = {
+    '': [],
+    'Getting started': ['intern', 'junior'],
+    'Some experience': ['junior', 'mid'],
+    Experienced: ['mid', 'senior', 'staff', 'principal'],
+    'Team leadership': ['lead', 'director'],
+  }
+  const targetLevels: string[] = levels[setup.experience]
+  // Employment status is never a signal. Only the chosen role, skills,
+  // relevant experience and positive preferences can promote a listing.
+  return (item: Item, reasons: string[]) => {
+    const { job } = item
+    let score = 0
+    const boost = (points: number, reason: string) => {
+      score += points
+      if (reasons.length < 3 && !reasons.includes(reason)) reasons.push(reason)
+    }
+    let related = false
+    for (const alt of alternatives) {
+      if (alt.terms.size && [...alt.terms].every((term) => item.terms.has(term))) {
+        boost(37, 'Also on your list: ' + alt.label)
+        related = false
+        break
+      }
+      if (alt.field && alt.field === item.field) related = true
+    }
+    if (related) boost(9, 'Related field: ' + item.field)
+    if (
+      areas.some((area) =>
+        area === 'eu' ? inEU.test(item.location) : contains(' ' + item.location + ' ', area),
+      )
+    )
+      boost(13, 'Preferred location')
+    if (modes.has(item.mode)) boost(9, job.mode)
+    if (types.has(item.type)) boost(6, job.type)
+    if (
+      targetLevels.includes(item.level) ||
+      (setup.experience === 'Getting started' && item.type === 'internship')
+    )
+      boost(7, 'Matches your experience preference')
+    if (
+      background.some(
+        ({ text, field }) => text && (contains(item.core, text) || (field && field === item.field)),
+      )
+    )
+      boost(5, 'Related to your background')
+    if (setup.preferPay && /\d/.test(job.salary)) boost(4, 'Pay listed')
+    if (setup.availability.length) {
+      const schedule = [job.title, ...(job.shifts || [])]
+        .join(' • ')
+        .replace(
+          /\b(?:no|excluding|without) (?:weekends?|nights?|evenings?|sundays?|saturdays?)\b/gi,
+          '',
+        )
+      const match = setup.availability.find((time) => shiftPatterns[time].test(schedule))
+      if (match) boost(7, 'Listed hours: ' + match.toLowerCase())
+    }
+    return score
+  }
+}
+
+function personalization(state: State, past: ReturnType<typeof history>, setup?: SetupData | null) {
+  const boost = setup?.completed ? preferences(setup) : null
   const headline = words(state.profile.headline)
   const target = role(headline)
   const family = discipline(headline)
@@ -453,8 +537,9 @@ function personalization(state: State, past: ReturnType<typeof history>) {
       score += (affinity > 0 ? 20 : 6) * Math.tanh(affinity / 2)
       if (affinity > 0.15 && evidence) reasons.push(evidence)
     }
-    if (state.filters.modes.length) reasons.push(job.mode)
-    if (state.filters.types.length) reasons.push(job.type)
+    if (boost) score += boost(item, reasons)
+    if (state.filters.modes.length && !reasons.includes(job.mode)) reasons.push(job.mode)
+    if (state.filters.types.length && !reasons.includes(job.type)) reasons.push(job.type)
     if (state.filters.location.trim()) reasons.push('Location: ' + state.filters.location.trim())
     return { job, reasons: reasons.slice(0, 3), score, field, related }
   }
@@ -484,12 +569,12 @@ function diversify(items: Candidate[]) {
   }
 }
 
-export function rankJobs(jobs: Job[], state: State): Ranked[] {
+export function rankJobs(jobs: Job[], state: State, setup?: SetupData | null): Ranked[] {
   const byId = new Map<string, Job>()
   for (const job of jobs) byId.set(job.id, job)
   const past = history(state, byId)
   const allowed = predicate(state.filters)
-  const score = personalization(state, past)
+  const score = personalization(state, past, setup)
   const candidates: Candidate[] = []
   for (const job of jobs) {
     if (past.ids.has(job.id)) continue

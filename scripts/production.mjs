@@ -95,7 +95,10 @@ async function smoke(db) {
   const checkRole = await db.query(`SELECT NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls)
     AND current_user='anti_jobster_app' AND pg_has_role(current_user,'anti_jobster_member','USAGE')
     AND row_security_active('"Seeker"') AND row_security_active('"Decision"')
-    AND row_security_active('"Application"') AS permitted FROM pg_roles WHERE rolname=current_user`)
+    AND row_security_active('"Application"') AND row_security_active('"SeekerSetup"')
+        AND row_security_active('aj_team') AND row_security_active('aj_member') AND row_security_active('aj_invite')
+        AND row_security_active('aj_opening') AND row_security_active('aj_thread')
+        AND row_security_active('aj_message') AND row_security_active('aj_receipt') AS permitted FROM pg_roles WHERE rolname=current_user`)
   check(checkRole.rows[0]?.permitted)
   const as = (identity) => db.query("SELECT set_config('app.user_id', $1, true)", [identity])
   await as(id)
@@ -108,6 +111,7 @@ async function smoke(db) {
     `INSERT INTO "Application" ("userId","jobId","snapshot","stage","updatedAt") VALUES ($1,'probe','{}','applied',now())`,
     [id],
   )
+  await db.query(`INSERT INTO "SeekerSetup" ("userId",version,step,draft) VALUES ($1,1,1,'{}')`, [id])
   const read = () =>
     db.query(
       `SELECT 1 FROM "Seeker" JOIN "Decision" USING ("userId")
@@ -117,7 +121,7 @@ async function smoke(db) {
   check((await read()).rowCount === 1)
   for (const other of [id + '-other', '']) {
     await as(other)
-    for (const table of ['Seeker', 'Decision', 'Application']) {
+    for (const table of ['Seeker', 'Decision', 'Application', 'SeekerSetup']) {
       check((await db.query('SELECT 1 FROM "' + table + '" WHERE "userId"=$1', [id])).rowCount === 0)
       check(
         (await db.query('UPDATE "' + table + '" SET "updatedAt"=now() WHERE "userId"=$1', [id]))
@@ -125,6 +129,57 @@ async function smoke(db) {
       )
     }
   }
+  // Synthetic rows are never committed and have no corresponding Clerk users.
+  await as(id)
+  const team = randomUUID(),
+    job = 'native-' + randomUUID(),
+    thread = randomUUID()
+  const actor = id + '-recruiter',
+    candidate = id + '-seeker'
+  await db.query("INSERT INTO aj_team(id,owner_id,name) VALUES ($1,aj_actor(),'Release check')", [team])
+  await db.query(
+    "INSERT INTO aj_member(team_id,owner_id,user_id,name,role) VALUES ($1,aj_actor(),aj_actor(),'Fixture','owner')",
+    [team],
+  )
+  const digest = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '')
+  await db.query(
+    "INSERT INTO aj_invite(team_id,owner_id,name,digest) VALUES ($1,aj_actor(),'Fixture',$2)",
+    [team, digest],
+  )
+  await as(actor)
+  check((await db.query('SELECT aj_accept_invite($1) AS id', [digest])).rows[0].id === team)
+  await as(id)
+  await db.query(
+    `INSERT INTO aj_opening(id,team_id,owner_id,assignee,title,location,mode,type,description,skills,status,published)
+    SELECT $1,$2,aj_actor(),id,'Fixture','Fixture','On-site','Full-time','Temporary release check','{}','published',now()
+    FROM aj_member WHERE team_id=$2 AND user_id=$3`,
+    [job, team, actor],
+  )
+  await as(candidate)
+  await db.query(
+    "INSERT INTO aj_thread(id,team_id,job_id,seeker,alias,company,title) VALUES ($1,$2,$3,aj_actor(),'Fixture','Fixture','Fixture')",
+    [thread, team, job],
+  )
+  const message = (side) =>
+    db.query(
+      "INSERT INTO aj_message(thread_id,sender,side,body,request_id) VALUES ($1,aj_actor(),$2,'Fixture',gen_random_uuid())",
+      [thread, side],
+    )
+  const count = async () =>
+    (await db.query('SELECT 1 FROM aj_message WHERE thread_id=$1', [thread])).rowCount
+  await message('seeker')
+  await as(actor)
+  check((await count()) === 1)
+  await message('company')
+  await as(id)
+  check((await count()) === 2)
+  await db.query('DELETE FROM aj_member WHERE team_id=$1 AND user_id=$2', [team, actor])
+  for (const other of [actor, id + '-other', '']) {
+    await as(other)
+    check((await count()) === 0)
+  }
+  await as(candidate)
+  check((await count()) === 2)
 }
 
 prepare().catch((e) => {

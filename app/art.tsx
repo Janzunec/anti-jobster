@@ -142,7 +142,13 @@ export function Sky({ index = 0 }: { index?: number }) {
   )
 }
 
-export function Logo({ company }: { company: string }) {
+export function Logo({ company, direct }: { company: string; direct?: boolean }) {
+  if (direct)
+    return (
+      <span className="logo directLogo" aria-hidden="true">
+        {Array.from(company)[0]?.toUpperCase()}
+      </span>
+    )
   return (
     <span className="logo" aria-hidden="true">
       {company === 'Figma' ? (

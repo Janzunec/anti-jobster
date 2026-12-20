@@ -24,6 +24,9 @@ try {
     assert.equal(result.status(), 200)
     assert.deepEqual(await result.json(), { auth: 'production', storage: 'ready' })
     for (const response of [
+      await guest.request.get(url + '/api/setup'),
+      await guest.request.post(url + '/api/setup', { data: {} }),
+      await guest.request.post(url + '/api/network', { data: { kind: 'teams' } }),
       await guest.request.get(url + '/api/state'),
       await guest.request.patch(url + '/api/state', { data: {} }),
     ]) {
