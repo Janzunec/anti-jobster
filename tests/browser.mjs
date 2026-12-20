@@ -1,7 +1,10 @@
 import { chromium, expect } from '@playwright/test'
 import assert from 'node:assert/strict'
 const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL, headless: true })
-const url = 'http://localhost:' + (process.env.TEST_PORT || 3210)
+const live = process.argv.includes('--production')
+const url = live
+  ? 'https://anti-jobster.vercel.app'
+  : 'http://localhost:' + (process.env.TEST_PORT || 3210)
 const errors = []
 async function open(width, height, touch) {
   const p = await browser.newPage({ viewport: { width, height }, isMobile: touch, hasTouch: touch })
@@ -13,6 +16,49 @@ async function open(width, height, touch) {
   return p
 }
 try {
+  if (live) {
+    // Anonymous checks only. Never submit the forms or follow application URLs.
+    const guest = await browser.newPage()
+    guest.setDefaultTimeout(15000)
+    const result = await guest.request.get(url + '/api/health')
+    assert.equal(result.status(), 200)
+    assert.deepEqual(await result.json(), { auth: 'production', storage: 'ready' })
+    for (const response of [
+      await guest.request.get(url + '/api/state'),
+      await guest.request.patch(url + '/api/state', { data: {} }),
+    ]) {
+      assert.equal(response.status(), 401)
+      assert.match(response.headers()['cache-control'], /private.*no-store/)
+    }
+    const catalog = await guest.request.get(url + '/api/jobs')
+    assert.equal(catalog.status(), 200)
+    const { jobs, sources } = await catalog.json()
+    assert.ok(jobs.length > 0)
+    assert.ok(jobs.every((j) => new URL(j.url).protocol === 'https:'))
+    assert.equal(new Set(jobs.map((j) => j.id)).size, jobs.length)
+    const details = await guest.request.get(url + '/api/jobs?id=' + encodeURIComponent(jobs[0].id))
+    assert.equal(details.status(), 200)
+    const job = await details.json()
+    assert.equal(job.url, jobs[0].url)
+    assert.ok(job.description?.length)
+    console.log(
+      jobs.length,
+      'jobs from',
+      sources.filter((s) => s.status === 'live').length,
+      'live employer boards. Health, details and anonymous rejection passed.',
+    )
+    for (const path of ['/sign-in', '/sign-up']) {
+      const form = await guest.goto(url + path)
+      assert.equal(form.status(), 200)
+      await guest
+        .locator('input[type=email], input[name=identifier], input[name=emailAddress]')
+        .first()
+        .waitFor()
+      assert.equal(await guest.getByText('Development mode').count(), 0)
+      console.log(path, 'form loaded')
+    }
+    await guest.close()
+  }
   const page = await open(1440, 940, false)
   const card = page.locator('.jobCard')
   const first = await card.getAttribute('data-id')

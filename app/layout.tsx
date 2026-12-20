@@ -17,6 +17,24 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {clerkConfigured ? (
           <ClerkProvider
             appearance={{ variables: { colorPrimary: '#201e21', borderRadius: '14px' } }}
+            localization={{
+              signIn: {
+                start: {
+                  title: 'Sign in to Anti-Jobster',
+                  titleCombined: 'Sign in to Anti-Jobster',
+                  subtitle: 'Pick up where you left off.',
+                  subtitleCombined: 'Pick up where you left off.',
+                },
+              },
+              signUp: {
+                start: {
+                  title: 'Join Anti-Jobster',
+                  titleCombined: 'Join Anti-Jobster',
+                  subtitle: 'Keep your saved jobs and applications in one place.',
+                  subtitleCombined: 'Keep your saved jobs and applications in one place.',
+                },
+              },
+            }}
             proxyUrl={clerkProxy}
             signInUrl="/sign-in"
             signUpUrl="/sign-up"

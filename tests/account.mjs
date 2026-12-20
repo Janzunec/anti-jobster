@@ -39,6 +39,10 @@ try {
   await p.goto(url)
   await click('.account .btn')
   await p.getByText('Create account', { exact: true }).click()
+  // The verification field may render before Clerk has prepared the no-email code.
+  const prepared = p
+    .waitForResponse((r) => new URL(r.url()).pathname.endsWith('/prepare_verification') && r.ok())
+    .catch(() => null)
   await p.locator('input[name=emailAddress]').fill(email)
   if (await p.locator('input[name=password]').isVisible())
     await p.locator('input[name=password]').fill(password)
@@ -54,6 +58,7 @@ try {
     .locator('input[autocomplete=one-time-code],input[name=code],input[data-index="0"]')
     .first()
     .waitFor()
+  assert.ok(await prepared, 'Test verification must be ready before entering the code')
   await p.keyboard.type('424242')
   await p.locator('.cl-userButtonTrigger:visible').waitFor({ timeout: 15000 })
   await revision(0)

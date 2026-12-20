@@ -98,14 +98,14 @@ The ranker receives job information, user-entered preferences and activity. It d
 - `npm run typecheck` and `npm run build` check the TypeScript and App Router build.
 - `npm test` runs offline checks. Set `TEST_DATABASE_URL` to a **disposable, migrated** database with a restricted login to include real RLS, Prisma and concurrent-write tests.
 - `npm run benchmark -- --live` measures ranking and a local state change on public and generated listings. Without `--live` it only uses synthetic inputs.
-- `npx playwright install chromium` then `npm run test:browser` checks the server at port 3210. Set `TEST_PORT` to change the port or `CHROME_CHANNEL=chrome` to use installed Chrome.
+- `npx playwright install chromium` then `npm run test:browser` checks the server at port 3210. Set `TEST_PORT` to change the port or `CHROME_CHANNEL=chrome` to use installed Chrome. The optional `npm run test:browser -- --production` checks the public release in fresh signed-out contexts. It loads the forms without submitting them and never opens an employer application.
 - For authenticated testing, use a separate Clerk development instance with test mode, email code, and password enabled, plus a disposable PostgreSQL database. Build with the matching development environment, then serve with `npx next start --hostname localhost --port 3211`. Run `RUN_TEST_ACCOUNT=1 npm run test:account` from another terminal. This uses [Clerk's no-email test address](https://clerk.com/docs/guides/development/testing/test-emails-and-phones), simulates a dropped response, tests a return visit, and removes its temporary Clerk user. Discard the test database after testing. No employer forms are submitted.
 
 ### Measured locally
 
 All 34 automated checks passed with isolated PostgreSQL 16, including cross-user writes, missing identities, pooled connection reuse, rollback and retries. The production build passed desktop and mobile Chrome tests at eight viewport sizes. The signed-in browser test used Clerk development and isolated PostgreSQL. The Vercel build separately verified the live Clerk instance and a rolled-back isolation check on the Neon pooler. The local sign-in exercise does not establish production delivery of verification emails.
 
-The public sample had 1,044 roles from 11 feeds, with 1,035 after initial deduplication. On this Mac, local re-ranking took 2.40 ms at p95 across 100 measured changes after warmup. A separate production Chrome run measured 17.8 ms at p95 from button click to the next animation-frame opportunity, with the next role present and zero additional catalog requests across 70 measured changes. That timing excludes database acknowledgement and does not measure physical display latency.
+The public sample had 1,044 roles from 11 feeds, with 1,035 after initial deduplication. On this Mac, local re-ranking took 2.40 ms at p95 across 100 measured changes after warmup. A separate signed-out Chrome run on Vercel measured 17.1 ms at p95 from button click to the next animation-frame opportunity, with the next role present and zero additional catalog requests across 70 measured changes. That timing excludes database acknowledgement and does not measure physical display latency.
 
 | Hand-graded synthetic set | Ranker nDCG@5 | Token overlap nDCG@5 | Ranker precision@3 | Token overlap precision@3 |
 | --- | ---: | ---: | ---: | ---: |
