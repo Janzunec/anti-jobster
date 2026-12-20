@@ -16,6 +16,7 @@ import {
   Check,
   CheckCheck,
   CircleAlert,
+  FileCheck2,
   LockKeyhole,
   Mail,
   MessageCircleMore,
@@ -23,6 +24,7 @@ import {
   Search,
   Send,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   X,
 } from 'lucide-react'
@@ -40,6 +42,9 @@ type Props = {
   userId: string
   team?: Team
   contact?: Contact | null
+  initialThreadId?: string
+  directCount?: number
+  onDiscover?: () => void
   onExit: () => void
 }
 type Scope = Pick<Props, 'userId' | 'team'>
@@ -188,6 +193,56 @@ function Illustration() {
   )
 }
 
+function EmptyMailbox({
+  team,
+  directCount,
+  onDiscover,
+  onExit,
+}: Pick<Props, 'team' | 'directCount' | 'onDiscover' | 'onExit'>) {
+  const noPosts = directCount === 0
+  const discover = !team && onDiscover
+  return (
+    <section className={styles.empty}>
+      <div className={styles.heading}>
+        <h2>{team ? 'Team inbox' : 'My inbox'}</h2>
+        <button aria-label="Exit inbox" className="round" onClick={onExit}>
+          <X aria-hidden />
+        </button>
+      </div>
+      <div className={styles.center}>
+        <Illustration />
+        <h2>No messages yet</h2>
+        {team ? (
+          <p>
+            Applications and questions about your jobs will appear here. You can also introduce your team
+            to candidates who opted in, then follow up once they reply.
+          </p>
+        ) : (
+          <>
+            <p>
+              {noPosts && 'No direct jobs are available right now. '}
+              {noPosts ? 'When one appears, open it' : 'Open a job in Direct posts'} and choose{' '}
+              <strong>Message team</strong> to ask the company a question. Sending a message doesn’t
+              submit an application.
+            </p>
+            {noPosts && <p>You can still browse other jobs and apply on employers’ websites.</p>}
+          </>
+        )}
+        <button className="btn yellow" onClick={discover || onExit}>
+          {discover ? <Search aria-hidden /> : <ArrowLeft aria-hidden />}
+          {team
+            ? 'Back to Hiring'
+            : !discover
+              ? 'Go back'
+              : noPosts
+                ? 'Browse jobs'
+                : 'Find direct jobs'}
+        </button>
+      </div>
+    </section>
+  )
+}
+
 function Waiting({ error, retry }: { error?: string; retry: () => void }) {
   return (
     <div className={styles.center}>
@@ -311,8 +366,8 @@ function Composer({ userId, team, contact, threadId, onSent, disabled }: Compose
           </label>
           <p className={styles.privacy}>
             <LockKeyhole aria-hidden />
-            The team sees your chosen name, messages and read receipts. Your email, profile, saves and
-            applications stay private.
+            The team sees your chosen name, messages and read receipts. Sending a message won’t share
+            your email, profile or saved jobs.
           </p>
         </>
       )}
@@ -393,8 +448,8 @@ function Introduction({
             <p>{contact.title}</p>
           </div>
         </div>
-        <div className={styles.caution}>
-          <ShieldAlert aria-hidden />
+        <div className={styles.caution} data-verified={!!contact.verified}>
+          {contact.verified ? <ShieldCheck aria-hidden /> : <ShieldAlert aria-hidden />}
           <p>
             <strong>{contact.verified ? 'Verified company.' : 'Unverified company.'}</strong> Avoid
             sharing sensitive details. A message starts a conversation and does not submit an
@@ -411,64 +466,98 @@ function History({
   messages,
   team,
   thread,
+  onIgnore,
   scroll,
   onScroll,
 }: {
   messages: Message[]
   team?: Team
   thread: Thread
+  onIgnore: () => void
   scroll: RefObject<HTMLDivElement | null>
   onScroll: () => void
 }) {
   const me = team ? 'company' : 'seeker'
   const other = team ? thread.alias : thread.company
   const lastSent = messages.findLast((m) => m.side === me)?.id
+  const invitation = !team && thread.introduced && thread.pending && !thread.blocked
   return (
     <div
       ref={scroll}
       className={styles.history}
-      role="log"
       tabIndex={0}
-      aria-label="Messages"
-      aria-live="polite"
-      aria-relevant="additions"
+      role="region"
+      aria-label="Conversation history"
       onScroll={onScroll}
     >
-      {messages.map((message, index) => {
-        const date = new Date(message.sentAt)
-        const newDay =
-          !index || new Date(messages[index - 1].sentAt).toDateString() !== date.toDateString()
-        const mine = message.side === me
-        return (
-          <div key={message.id} className={mine ? styles.mine : styles.theirs}>
-            {newDay && (
-              <div className={styles.date}>
-                <span>{today(message.sentAt) ? 'Today' : fullDate.format(date)}</span>
+      {thread.introduced && !invitation && (
+        <p className={styles.origin}>
+          <Mail aria-hidden />
+          {team ? 'Your team sent an introduction' : 'Company introduction'}
+        </p>
+      )}
+      <div role="log" aria-label="Messages" aria-live="polite" aria-relevant="additions">
+        {messages.map((message, index) => {
+          const date = new Date(message.sentAt)
+          const newDay =
+            !index || new Date(messages[index - 1].sentAt).toDateString() !== date.toDateString()
+          const mine = message.side === me
+          return (
+            <div key={message.id} className={mine ? styles.mine : styles.theirs}>
+              {newDay && !invitation && (
+                <div className={styles.date}>
+                  <span>{today(message.sentAt) ? 'Today' : fullDate.format(date)}</span>
+                </div>
+              )}
+              <div className={styles.bubble} data-application={!!message.application} dir="auto">
+                {message.application && (
+                  <strong className={styles.applicationNote}>
+                    <FileCheck2 aria-hidden />
+                    Application note
+                  </strong>
+                )}
+                <span className="sr">{mine ? 'You' : other} sent </span>
+                {message.body}
               </div>
-            )}
-            <div className={styles.bubble} dir="auto">
-              <span className="sr">{mine ? 'You' : other} sent </span>
-              {message.body}
+              <div className={styles.stamp}>
+                <time dateTime={message.sentAt}>
+                  {invitation && (today(message.sentAt) ? 'Today' : fullDate.format(date)) + ' · '}
+                  {clock.format(date)}
+                </time>
+                {mine &&
+                  message.id === lastSent &&
+                  (message.lastRead ? (
+                    <>
+                      <CheckCheck aria-hidden />
+                      Seen
+                    </>
+                  ) : (
+                    <>
+                      <Check aria-hidden />
+                      Sent
+                    </>
+                  ))}
+              </div>
             </div>
-            <div className={styles.stamp}>
-              <time dateTime={message.sentAt}>{clock.format(date)}</time>
-              {mine &&
-                message.id === lastSent &&
-                (message.lastRead ? (
-                  <>
-                    <CheckCheck aria-hidden />
-                    Seen
-                  </>
-                ) : (
-                  <>
-                    <Check aria-hidden />
-                    Sent
-                  </>
-                ))}
-            </div>
+          )
+        })}
+      </div>
+      {invitation && (
+        <div className={styles.invitation} role="note" aria-label="Company introduction">
+          <div>
+            <Mail aria-hidden />
+            <strong>Company introduction</strong>
+            <button type="button" onClick={onIgnore} title="Return to your inbox without replying">
+              Ignore
+            </button>
           </div>
-        )
-      })}
+          <p>Replying lets this team follow up here, even if you opt out of new introductions.</p>
+          <p>
+            You share your alias, messages and read receipts. Replies don’t send emails or submit
+            applications.
+          </p>
+        </div>
+      )}
     </div>
   )
 }
@@ -503,8 +592,13 @@ function Conversation({
     setNearBottom(true)
   }
   useLayoutEffect(() => {
-    if (nearBottom) toBottom()
-  }, [latest?.id, nearBottom])
+    if (!nearBottom || !scroll.current) return
+    toBottom()
+    // Keep the latest message in view as the composer, keyboard or disclosure resizes.
+    const observer = new ResizeObserver(toBottom)
+    observer.observe(scroll.current)
+    return () => observer.disconnect()
+  }, [latest?.id, nearBottom, thread?.pending, thread?.blocked])
   useEffect(() => {
     if (!thread?.unread || !latest || !nearBottom || document.hidden || readThrough === latest.id) return
     const request = new AbortController()
@@ -561,7 +655,11 @@ function Conversation({
       </div>
     )
   const name = team ? thread.alias : thread.company
-  const canSend = thread.canReply && !thread.blocked
+  const pending = thread.introduced && thread.pending
+  const canSend =
+    thread.canReply && !thread.blocked && (!team || (!pending && thread.companyCanSend !== false))
+  const waiting = team && pending && !thread.blocked
+  const blockLabel = thread.blocked ? 'Unblock' : 'Block'
   return (
     <section className={styles.detail} aria-label={'Conversation with ' + name}>
       <div className={styles.title}>
@@ -572,25 +670,32 @@ function Conversation({
           <p title={thread.title}>{thread.title}</p>
         </div>
         {!team && (
-          <button className={styles.block} onClick={toggle} disabled={blocking}>
+          <button
+            className={styles.block}
+            onClick={toggle}
+            disabled={blocking}
+            title={blockLabel + ' messages across all jobs at this company. Your history stays here.'}
+          >
             <Ban aria-hidden />
-            {thread.blocked ? 'Unblock' : 'Block'}
+            <span>
+              {blockLabel}
+              <small aria-hidden>All jobs</small>
+            </span>
           </button>
         )}
       </div>
-      <div className={styles.identity}>
-        {team ? (
-          <>
-            <LockKeyhole aria-hidden />
-            Replying as {team.name}
-          </>
-        ) : (
-          <>
-            <ShieldAlert aria-hidden />
-            {thread.verified ? 'Verified company' : 'Unverified company'} · You appear as {thread.alias}
-          </>
-        )}
+      <div className={styles.identity} data-verified={!!thread.verified}>
+        {thread.verified ? <ShieldCheck aria-hidden /> : <ShieldAlert aria-hidden />}
+        {thread.verified ? 'Verified company' : 'Unverified company'} ·{' '}
+        {team ? 'Replying as ' + team.name : 'Chatting as ' + thread.alias}
       </div>
+      {thread.appliedAt && (
+        <div className={styles.receipt} role="status">
+          <FileCheck2 aria-hidden />
+          <strong>Application submitted</strong>
+          <time dateTime={thread.appliedAt}>{fullDate.format(new Date(thread.appliedAt))}</time>
+        </div>
+      )}
       {error && (
         <div className={styles.error} role="alert">
           Refresh failed.
@@ -609,6 +714,7 @@ function Conversation({
           messages={data.messages}
           team={team}
           thread={thread}
+          onIgnore={onBack}
           scroll={scroll}
           onScroll={() => {
             const el = scroll.current
@@ -621,6 +727,11 @@ function Conversation({
           </button>
         )}
       </div>
+      {canSend && !team && thread.introduced && !pending && thread.companyCanSend === false && (
+        <p className={styles.paused} role="status">
+          You can still write, but the team can’t reply right now.
+        </p>
+      )}
       {canSend ? (
         <Composer
           userId={userId}
@@ -637,23 +748,26 @@ function Conversation({
         <p className={styles.closed} role="status">
           <LockKeyhole aria-hidden />
           {thread.blocked && !team
-            ? 'You blocked this conversation. Unblock to exchange messages again.'
-            : 'Replies are off for this conversation.'}
+            ? 'You blocked this company across all jobs. Your history stays here. Unblock to exchange messages again.'
+            : waiting
+              ? 'Waiting for a reply. Your team can follow up once the candidate responds.'
+              : 'Replies are off for this conversation.'}
         </p>
       )}
     </section>
   )
 }
 
-function Mailbox({ userId, team, contact, onExit }: Props) {
+function Mailbox({ userId, team, contact, initialThreadId, onExit, onDiscover, directCount }: Props) {
   const { data, error, refresh, clear } = useMailboxQuery<{ threads: Thread[] }>(
     userId,
     'inbox',
     team?.id,
   )
   const [query, setQuery] = useState('')
-  const [selected, select] = useState<string | null>(null)
-  const [starting, setStarting] = useState(!!contact && !team)
+  const [applicationsOnly, setApplicationsOnly] = useState(false)
+  const [selected, select] = useState<string | null>(initialThreadId || null)
+  const [starting, setStarting] = useState(!!contact && !team && !initialThreadId)
   const threads = data?.threads ?? []
   const frame = useRef<HTMLDivElement>(null)
   useKeyboard(frame)
@@ -665,8 +779,10 @@ function Mailbox({ userId, team, contact, onExit }: Props) {
     previousUnread.current = unread
   }, [unread, data])
   const search = query.trim().toLowerCase()
-  const shown = threads.filter((t) =>
-    [t.alias, t.company, t.title, t.last].some((v) => v.toLowerCase().includes(search)),
+  const shown = threads.filter(
+    (t) =>
+      (!applicationsOnly || t.appliedAt) &&
+      [t.alias, t.company, t.title, t.last].some((v) => v.toLowerCase().includes(search)),
   )
   const existing = starting && contact ? threads.find((t) => t.jobId === contact.jobId)?.id : undefined
   useLayoutEffect(() => {
@@ -696,6 +812,13 @@ function Mailbox({ userId, team, contact, onExit }: Props) {
     refresh()
   }
   if (vanished) return null
+  if (!open && data && !error && !threads.length) {
+    return (
+      <div className={styles.frame} ref={frame}>
+        <EmptyMailbox team={team} directCount={directCount} onDiscover={onDiscover} onExit={onExit} />
+      </div>
+    )
+  }
   return (
     <div className={styles.frame} ref={frame}>
       <div className={styles.mailbox} data-open={open}>
@@ -719,6 +842,17 @@ function Mailbox({ userId, team, contact, onExit }: Props) {
                 onChange={(e) => setQuery(e.target.value)}
               />
             </div>
+            {team && (
+              <div className={styles.filters} role="group" aria-label="Filter conversations">
+                <button aria-pressed={!applicationsOnly} onClick={() => setApplicationsOnly(false)}>
+                  All
+                </button>
+                <button aria-pressed={applicationsOnly} onClick={() => setApplicationsOnly(true)}>
+                  <FileCheck2 aria-hidden />
+                  Applications
+                </button>
+              </div>
+            )}
           </div>
           {data && error && (
             <div className={styles.error} role="alert">
@@ -733,17 +867,26 @@ function Mailbox({ userId, team, contact, onExit }: Props) {
           ) : !shown.length ? (
             <div className={styles.center}>
               <Mail aria-hidden />
-              <h3>{search ? 'No matches' : 'No messages yet'}</h3>
+              <h3>
+                {search ? 'No matches' : applicationsOnly ? 'No applications yet' : 'No messages yet'}
+              </h3>
               <p>
                 {search
                   ? 'Try another name or role.'
-                  : team
-                    ? 'When a candidate writes about a job, their message will appear here.'
-                    : 'Start a conversation from a job with a message button.'}
+                  : applicationsOnly
+                    ? 'When someone applies directly to one of your jobs, their application will appear here.'
+                    : team
+                      ? 'Candidate messages and introductions from your team will appear here.'
+                      : 'Message a team from a job listing or opt in to company introductions.'}
               </p>
               {search && (
                 <button className="textBtn" onClick={() => setQuery('')}>
                   Clear search
+                </button>
+              )}
+              {applicationsOnly && !search && (
+                <button className="textBtn" onClick={() => setApplicationsOnly(false)}>
+                  Show all conversations
                 </button>
               )}
             </div>
@@ -770,6 +913,19 @@ function Mailbox({ userId, team, contact, onExit }: Props) {
                       </span>
                       <span>{t.title}</span>
                       <span className={styles.snippet}>{t.last}</span>
+                      {t.appliedAt ? (
+                        <span className={styles.tag} data-application="true">
+                          Application
+                        </span>
+                      ) : (
+                        t.introduced &&
+                        t.pending &&
+                        !t.blocked && (
+                          <span className={styles.tag}>
+                            {team ? 'Introduction sent' : 'Company introduction'}
+                          </span>
+                        )
+                      )}
                     </span>
                     {t.unread && (
                       <span className={styles.dot}>
@@ -784,7 +940,15 @@ function Mailbox({ userId, team, contact, onExit }: Props) {
           )}
         </section>
         <div className={styles.pane}>
-          {current ? (
+          {open && !data ? (
+            <div className={styles.detail}>
+              <div className={styles.title}>
+                <Back onBack={back} />
+                <h2>{current ? 'Conversation' : 'New message'}</h2>
+              </div>
+              <Waiting error={error} retry={refresh} />
+            </div>
+          ) : current ? (
             <Conversation
               key={current}
               userId={userId}
@@ -794,34 +958,16 @@ function Mailbox({ userId, team, contact, onExit }: Props) {
               onChange={refresh}
             />
           ) : starting && contact && !team ? (
-            data ? (
-              <Introduction userId={userId} contact={contact} onBack={back} onSent={sent} />
-            ) : (
-              <div className={styles.detail}>
-                <div className={styles.title}>
-                  <Back onBack={back} />
-                  <h2>New message</h2>
-                </div>
-                <Waiting error={error} retry={refresh} />
-              </div>
-            )
+            <Introduction userId={userId} contact={contact} onBack={back} onSent={sent} />
           ) : (
             <div className={styles.center}>
               <Illustration />
-              <h2>{threads.length ? 'Choose a conversation' : 'A little room for questions'}</h2>
+              <h2>{applicationsOnly ? 'Review applications' : 'Choose a conversation'}</h2>
               <p>
-                {threads.length
-                  ? 'Select a thread to see the full conversation about that job.'
-                  : team
-                    ? 'Your team can reply once a candidate starts a conversation.'
-                    : 'Message a hiring team about a role. Your profile stays private, and sending a message never submits an application.'}
+                {applicationsOnly
+                  ? 'Select a candidate to read their application note and conversation.'
+                  : 'Select a thread to see the full conversation about that job.'}
               </p>
-              {!threads.length && (
-                <button className="btn yellow" onClick={onExit}>
-                  <ArrowLeft aria-hidden />
-                  Go back
-                </button>
-              )}
             </div>
           )}
         </div>
@@ -857,6 +1003,11 @@ function AccessBoundary(props: Props) {
 }
 
 export default function Inbox(props: Props) {
-  const scope = JSON.stringify([props.userId, props.team?.id, props.contact?.jobId])
+  const scope = JSON.stringify([
+    props.userId,
+    props.team?.id,
+    props.contact?.jobId,
+    props.initialThreadId,
+  ])
   return <AccessBoundary key={scope} {...props} />
 }

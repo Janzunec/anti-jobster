@@ -6,6 +6,7 @@
   padding: clamp(18px, 3.8vh, 42px) clamp(18px, 3vw, 46px);
   container-type: inline-size;
 }
+.empty,
 .mailbox,
 .lost {
   height: 100%;
@@ -30,6 +31,7 @@
 .index,
 .detail,
 .newMessage,
+.empty,
 .lost {
   display: flex;
   flex-direction: column;
@@ -38,6 +40,22 @@
 .index {
   border-right: var(--line);
   background: white;
+}
+.empty {
+  background:
+    radial-gradient(#dcd8e9 1px, transparent 1.15px) center top/20px 20px,
+    #f6f3ff;
+}
+.empty > .heading {
+  background: white;
+  padding: 17px 22px;
+  border-bottom: 1px solid var(--hair);
+}
+.empty .center p {
+  max-width: 430px;
+}
+.empty .center h2 {
+  font-size: clamp(24px, 4vw, 32px);
 }
 .indexHeader {
   padding: 21px 18px 17px;
@@ -105,6 +123,31 @@
   color: var(--dim);
   width: 17px;
   pointer-events: none;
+}
+.filters {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 5px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #f3f1ea;
+}
+.filters button {
+  font-size: 13px;
+  font-weight: 680;
+  gap: 5px;
+  min-height: 36px;
+  border-radius: 10px;
+  color: var(--dim);
+}
+.filters button:hover {
+  background: #fff;
+}
+.filters button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--yellow);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
 }
 .threads,
 .history,
@@ -187,6 +230,20 @@
 }
 .preview .snippet {
   color: var(--dim);
+}
+.preview > .tag:not(.byline) {
+  margin-top: 5px;
+  width: fit-content;
+  font-size: 11px;
+  font-weight: 720;
+  padding: 3px 8px;
+  border-radius: 12px;
+  color: #4a3471;
+  background: #e9e3f7;
+}
+.preview > .tag[data-application='true'] {
+  color: #15583d;
+  background: #c9f5df;
 }
 .dot,
 .muted {
@@ -324,7 +381,18 @@
   background: #fff0eb;
   color: #80281c;
 }
+.block small {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  font-weight: 500;
+}
 .block svg,
+.filters svg,
+.applicationNote svg,
+.receipt svg,
+.origin svg,
+.invitation svg,
 .identity svg,
 .error svg,
 .stamp svg,
@@ -351,6 +419,36 @@ button.back {
   overflow-y: auto;
   flex-shrink: 0;
 }
+.identity[data-verified='true'],
+.caution[data-verified='true'] {
+  background: #edf9f3;
+  color: #15583d;
+}
+.receipt,
+.applicationNote {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #185039;
+  font-size: 13px;
+}
+.receipt {
+  padding: 9px 22px;
+  background: #d3f8e5;
+  border-bottom: 1px solid #b1dac6;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.receipt time {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+}
+.applicationNote {
+  margin-bottom: 7px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #235e4529;
+}
 .closed {
   font-weight: 650;
   padding-block: 20px;
@@ -375,6 +473,51 @@ button.back {
 .history:focus-visible {
   outline-offset: -4px;
   outline: 3px solid #6c46cf;
+}
+.origin,
+.invitation > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+}
+.origin {
+  margin: 20px auto 0;
+  justify-content: center;
+  font-size: 13px;
+  color: #4a3471;
+}
+.invitation {
+  margin: 18px auto 0;
+  max-width: 550px;
+  background: #fff3bc;
+  color: #44351a;
+  border: 1.5px solid var(--ink);
+  border-radius: 16px;
+  padding: 7px 16px 14px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.invitation strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+.invitation button {
+  margin-left: auto;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: 13px;
+  min-height: 40px;
+}
+.invitation p + p {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.paused {
+  font-size: 13px;
+  padding: 10px 16px;
+  text-align: center;
+  background: #fff3bc;
 }
 .mine,
 .theirs {
@@ -417,6 +560,10 @@ button.back {
 .mine .bubble {
   background: #b9f1d6;
   border-radius: 17px 17px 4px 17px;
+}
+.bubble[data-application='true'] {
+  border-color: #1c5540;
+  box-shadow: 2px 2px #1c5540;
 }
 .stamp {
   padding-inline: 4px;
@@ -551,7 +698,11 @@ button.back {
     min-height: 50px;
     padding-block: 5px;
   }
-  .frame[data-keyboard] .identity {
+  .frame[data-keyboard] .identity,
+  .frame[data-keyboard] .receipt {
+    display: none;
+  }
+  .frame[data-keyboard] .invitation p + p {
     display: none;
   }
   .frame[data-keyboard] .composer textarea {
@@ -614,6 +765,11 @@ button.back {
   }
   .history {
     padding-inline: 13px;
+    padding-bottom: 15px;
+  }
+  .invitation {
+    margin-top: 12px;
+    padding: 3px 12px 12px;
   }
   .bubble {
     font-size: 15px;
@@ -623,6 +779,17 @@ button.back {
   .indexHeader {
     padding: 16px;
   }
+  .receipt {
+    font-size: 12px;
+    padding: 8px 13px;
+    gap: 5px;
+  }
+  .empty > .heading {
+    padding: 13px 15px;
+  }
+  .filters button {
+    min-height: 40px;
+  }
   .block svg {
     display: none;
   }
@@ -631,7 +798,8 @@ button.back {
   }
 }
 @container (max-width:395px) {
-  .title .avatar {
+  .title .avatar,
+  .invitation svg {
     display: none;
   }
   .title {
@@ -652,5 +820,47 @@ button.back {
   }
   .search {
     margin-top: 12px;
+  }
+}
+@media (max-height: 640px) {
+  .frame {
+    padding-block: 6px 10px;
+  }
+  .empty .center {
+    padding: 14px;
+    gap: 8px;
+  }
+  .empty .art {
+    display: none;
+  }
+  .empty .center p {
+    font-size: 14px;
+  }
+  .detail .title {
+    min-height: 56px;
+    padding-block: 4px;
+  }
+  .identity {
+    padding-block: 5px;
+  }
+  .composer {
+    padding-block: 8px;
+  }
+  .history {
+    padding-bottom: 8px;
+  }
+  .history:has(.invitation) .theirs {
+    margin-top: 9px;
+  }
+  .invitation {
+    margin-top: 7px;
+    padding: 0 11px 8px;
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+}
+@media (max-height: 640px) and (max-width: 480px) {
+  .frame {
+    padding-inline: 8px;
   }
 }

@@ -1,0 +1,134 @@
+.fields {
+  gap: 16px;
+}
+.role {
+  overflow-wrap: anywhere;
+}
+.company,
+.verification,
+.disclosure,
+.hint,
+.error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  letter-spacing: normal;
+}
+.company {
+  margin-top: 6px;
+  flex-wrap: wrap;
+  font-size: 15px;
+  font-weight: 600;
+}
+.verification {
+  gap: 5px;
+  padding: 3px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 680;
+  border-radius: 20px;
+  background: #fff3bc;
+  color: #594112;
+}
+.verification[data-verified='true'] {
+  background: #d3f8e5;
+  color: #185039;
+}
+.verification svg {
+  height: 15px;
+  width: 15px;
+}
+.disclosure {
+  padding: 14px;
+  border-radius: 15px;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  color: #392856;
+  background: #f0ebff;
+}
+.disclosure p {
+  font-size: 13px;
+  line-height: 1.45;
+  margin-top: 3px;
+}
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+}
+.field input,
+.field textarea {
+  scroll-margin-block: 85px;
+}
+.field input:read-only {
+  background: #f7f6f1;
+}
+.field textarea {
+  max-height: 40dvh;
+  min-height: 104px;
+}
+.hint {
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.hint small:last-child {
+  white-space: nowrap;
+}
+.footer {
+  flex-wrap: wrap;
+}
+.error {
+  flex-basis: 100%;
+  padding: 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: #812719;
+  background: #fff0eb;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 470px) {
+  .fields {
+    gap: 14px;
+  }
+  .role {
+    align-items: flex-start;
+  }
+  .company {
+    gap: 5px;
+    font-size: 14px;
+  }
+  .disclosure {
+    padding: 12px;
+  }
+  .disclosure > svg {
+    display: none;
+  }
+  .footer {
+    gap: 8px;
+    padding-block: 12px max(14px, env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 360px) {
+  .footer button svg {
+    display: none;
+  }
+  .hint small {
+    font-size: 12px;
+  }
+}
+@media (max-height: 640px) {
+  .fields {
+    gap: 10px;
+    padding-block: 12px;
+  }
+  .field {
+    gap: 4px;
+  }
+  .disclosure {
+    padding: 9px;
+  }
+  .disclosure p {
+    line-height: 1.35;
+  }
+}

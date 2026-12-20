@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { Sky } from '../art'
+import { SetupVisibility, type VisibilityChoice } from '../visibility/Visibility'
 import { modes, types } from '../../lib/changes'
 import type { SetupData } from '../../lib/setup'
 import { answersSchema, availability, levels, situations, type Answers } from './data'
@@ -21,7 +22,7 @@ type Props = {
   accountSlot?: ReactNode
   userId: string
   initial: SetupData
-  onComplete: (data: SetupData) => void
+  onComplete: (data: SetupData, optIn?: VisibilityChoice) => void
   onDraft?: (data: SetupData) => void
   onHire: () => void
   onCancel?: () => void
@@ -168,18 +169,17 @@ function Review({ form, edit }: { form: Form; edit: (step: number) => void }) {
   )
 }
 
-export default function Setup({
-  userId,
-  initial,
-  onComplete,
-  onDraft,
-  onHire,
-  onCancel,
-  accountSlot,
-}: Props) {
+export default function Setup(props: Props) {
+  // Never reuse a previous account's draft or review consent.
+  return <SetupForm key={props.userId} {...props} />
+}
+
+function SetupForm({ userId, initial, onComplete, onDraft, onHire, onCancel, accountSlot }: Props) {
   const [form, setForm] = useState(() => formData(initial))
   const [step, setStep] = useState(initial.step)
   const [editing, setEditing] = useState(false)
+  // Consent belongs to this review only. Never persist it in a draft.
+  const [optIn, setOptIn] = useState<VisibilityChoice>()
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState(initial.draft ? 'Draft restored' : '')
   const [error, setError] = useState('')
@@ -304,7 +304,8 @@ export default function Setup({
     setBusy(true)
     setError('')
     persist(result.data, next, action === 'complete', (data) => {
-      if (action === 'complete') return onComplete(data)
+      if (action === 'complete') return onComplete(data, optIn)
+      setOptIn(undefined)
       if (action === 'exit') return onCancel?.()
       setEditing(action === 'edit')
       setStep(next)
@@ -537,7 +538,18 @@ export default function Setup({
                   </label>
                 </>
               )}
-              {step === 4 && <Review form={form} edit={(i) => move(i, 'edit')} />}
+              {step === 4 && (
+                <>
+                  <Review form={form} edit={(i) => move(i, 'edit')} />
+                  <SetupVisibility
+                    userId={userId}
+                    headline={form.headline}
+                    skills={split(form.skills)}
+                    checked={!!optIn}
+                    onChange={setOptIn}
+                  />
+                </>
+              )}
             </fieldset>
             {error && (
               <div role="alert" className={s.error}>
@@ -565,17 +577,22 @@ export default function Setup({
                   )}
                   <button type="submit" className="btn yellow" disabled={busy || conflict}>
                     {done
-                      ? initial.completed
-                        ? 'Save changes'
-                        : 'Show my jobs'
+                      ? optIn
+                        ? 'Share & finish'
+                        : initial.completed
+                          ? 'Save changes'
+                          : 'Show my jobs'
                       : editing
                         ? 'Review'
                         : 'Next'}
-                    {done ? <Check aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
+                    {done ? !optIn && <Check aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
                   </button>
                 </div>
                 <small role="status">
-                  <LockKeyhole aria-hidden="true" /> {status || 'Private to your account'}
+                  <LockKeyhole aria-hidden="true" />{' '}
+                  {optIn && !busy
+                    ? 'Only this card will be shared'
+                    : status || 'Your preferences stay private'}
                 </small>
               </div>
             )}

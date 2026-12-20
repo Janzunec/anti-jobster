@@ -4,7 +4,6 @@ import { useState, useEffect, useRef, useMemo, type PointerEvent as ReactPointer
 import {
   Building2,
   MessagesSquare,
-  ArrowLeftRight,
   Plus,
   ArrowLeft,
   ArrowRight,
@@ -26,6 +25,9 @@ import {
   Check,
   RefreshCw,
 } from 'lucide-react'
+import Visibility from './visibility/Visibility'
+import Apply from './apply/Apply'
+import WorkspaceSwitch from './workspace-switch'
 import Hiring from './hiring/Hiring'
 import Inbox, { useUnread } from './inbox/Inbox'
 import Setup from './onboarding/Setup'
@@ -39,12 +41,19 @@ import { useSounds } from './sounds'
 import { Hint, Sky, Logo } from './art'
 import { Details, FeedInfo, FilterForm, Listing, Modal, ProfileForm, Tracking } from './panels'
 
+type Contacts = {
+  chats: { id: string; jobId: string; alias: string; blocked: boolean; appliedAt: string | null }[]
+  muted: string[]
+}
+type Intent = 'apply' | 'message'
 type Page = 'Discover' | 'Saved' | 'Applications' | 'Profile' | 'Inbox' | 'Hiring'
 type Popup =
   | 'Workspaces'
   | 'Filters'
   | 'Job sources'
   | 'Job details'
+  | 'Direct jobs'
+  | 'Apply to company'
   | 'Log application'
   | 'Update application'
   | 'Review passes'
@@ -72,8 +81,10 @@ function DeckCard({
   signal,
   index,
   choose,
+  actions,
   details,
 }: {
+  actions?: React.ReactNode
   card: React.RefObject<HTMLElement | null>
   job: Job
   signal: string[]
@@ -116,7 +127,7 @@ function DeckCard({
   }
   return (
     <article
-      className="jobCard"
+      className={job.teamId ? 'jobCard nativeCard' : 'jobCard'}
       ref={card}
       data-id={job.id}
       aria-label={job.title + ' at ' + job.company}
@@ -131,6 +142,15 @@ function DeckCard({
     >
       <Sky index={index} />
       <Listing job={job} signal={signal} />
+      {actions && (
+        <div
+          className="cardActions"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {actions}
+        </div>
+      )}
       <div className="stamp" aria-hidden="true" />
     </article>
   )
@@ -176,6 +196,10 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
   const [teams, setTeams] = useState<Team[]>([])
   const [reviewer, setReviewer] = useState(false)
   const [team, setTeam] = useState<Team | null>(null)
+  const [initialThreadId, selectThread] = useState<string>()
+  const [contacts, setContacts] = useState<Contacts | null>(null)
+  const [contactError, setContactError] = useState(false)
+  const [refreshContacts, requestContacts] = useState(0)
   const [contact, setContact] = useState<Contact | null>(null)
   const [invite, setInvite] = useState('')
   const handoff = useRef('')
@@ -229,6 +253,9 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
       }
       if (!token && location.hash === '#join') token = handoff.current
       if (token && clerk && database) {
+        try {
+          sessionStorage.removeItem('aj-intent')
+        } catch {}
         handoff.current = token
         setInvite(token)
         if (!signed) open('Account')
@@ -259,7 +286,12 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
           setTeams(result.teams)
           setReviewer(!!result.reviewer)
           if (token || handoff.current) return
-          if (data.shouldOnboard && data.step === 0 && result.teams.length) {
+          if (
+            data.shouldOnboard &&
+            data.step === 0 &&
+            result.teams.length &&
+            !location.hash.startsWith('#opening=')
+          ) {
             setTeam(result.teams[0])
             setPage('Hiring')
           } else if (data.shouldOnboard) editSetup(true)
@@ -346,7 +378,10 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
       if (!document.hidden) void load()
     }, 1800000)
     const onVisible = () => {
-      if (!document.hidden) void load()
+      if (!document.hidden) {
+        void load()
+        requestContacts((n) => n + 1)
+      }
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
@@ -367,15 +402,65 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
     sources.find((s) =>
       job.teamId ? s.source === 'Anti-Jobster' : s.company === job.company && s.source === job.source,
     )
+  const directJobs = useMemo(
+    () => jobs.filter((j) => j.teamId && !teams.some((t) => t.id === j.teamId)),
+    [jobs, teams],
+  )
+  const needContacts = !!(
+    directJobs.length ||
+    target?.teamId ||
+    state.decisions.some((d) => d.snapshot?.teamId) ||
+    state.applications.some((a) => a.snapshot.teamId)
+  )
   useEffect(() => {
-    if (loading || page !== 'Discover' || setupOpen || (signed && !setup)) return
-    const id = location.hash.match(/^#opening=(native-[0-9a-f-]{36})$/)?.[1]
-    if (!id) return
-    history.replaceState(null, '', location.pathname)
+    if (!signed || !needContacts || popup === 'Apply to company' || page === 'Inbox' || inHiring) return
+    const controller = new AbortController()
+    setContactError(false)
+    network<Contacts>(userId, { kind: 'myContacts' }, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setContacts(result)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setContactError(true)
+      })
+    return () => controller.abort()
+  }, [userId, signed, page, inHiring, needContacts, refreshContacts, popup === 'Apply to company'])
+  useEffect(() => {
+    if (loading || page !== 'Discover' || setupOpen || (signed && !setup) || invite) return
+    let id = location.hash.match(/^#opening=(native-[0-9a-f-]{36})$/)?.[1]
+    let intent: Intent | undefined
+    if (signed)
+      try {
+        const data = JSON.parse(sessionStorage.getItem('aj-intent') || 'null')
+        if (
+          data?.until > Date.now() &&
+          (!id || id === data.jobId) &&
+          /^native-[0-9a-f-]{36}$/.test(data.jobId) &&
+          ['apply', 'message'].includes(data.intent)
+        ) {
+          id = data.jobId
+          intent = data.intent
+        }
+      } catch {}
+    if (!id || (!signed && popup === 'Account')) return
     const item = byId.get(id)
-    if (item) view(item)
-    else notify('That posting isn’t available right now.')
-  }, [loading, page, setupOpen, setup, signed, byId])
+    if (signed && item && intent && !contacts && !contactError && needContacts) return
+    if (signed)
+      try {
+        sessionStorage.removeItem('aj-intent')
+      } catch {}
+    history.replaceState(null, '', location.pathname)
+    if (!item) notify('That posting isn’t available right now.')
+    else if (
+      intent &&
+      contacts &&
+      !teams.some((t) => t.id === item.teamId) &&
+      !contacts.muted.includes(item.teamId!) &&
+      !contactError
+    )
+      interact(item, intent)
+    else view(item)
+  }, [loading, page, setupOpen, setup, signed, byId, invite, contacts, contactError, needContacts])
   const ranked = useMemo(() => {
     const now = Date.now()
     const list = recent
@@ -409,6 +494,8 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
     timer.current = setTimeout(() => setMessage(''), 2100)
   }
   function navigate(p: Page) {
+    selectThread(undefined)
+    if (p === 'Inbox') setContacts(null)
     open(null)
     setPage(p)
     setContact(null)
@@ -416,7 +503,113 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
     setMessage('')
     window.scrollTo(0, 0)
   }
+  function browseDirect() {
+    navigate('Discover')
+    if (directJobs.length) open('Direct jobs')
+    else {
+      setDirect(false)
+      setRecent(false)
+    }
+    void load()
+  }
+  function inbox(id?: string) {
+    navigate('Inbox')
+    selectThread(id)
+    setContacts(null)
+  }
+  function interact(j: Job, intent: Intent) {
+    if (!signed) {
+      if (!clerk || !database) {
+        notify('Sign-in is unavailable.')
+        return
+      }
+      try {
+        sessionStorage.setItem(
+          'aj-intent',
+          JSON.stringify({ jobId: j.id, intent, until: Date.now() + 900000 }),
+        )
+      } catch {}
+      history.replaceState(null, '', '/#opening=' + j.id)
+      open('Account')
+      return
+    }
+    const chat = contacts?.chats.find((c) => c.jobId === j.id)
+    if (intent === 'apply' && !chat?.appliedAt) {
+      setTarget(j)
+      open('Apply to company')
+      return
+    }
+    inbox(chat?.id)
+    if (!chat) setContact({ jobId: j.id, title: j.title, company: j.company, verified: j.verified })
+  }
+  function directActions(j: Job, details = false) {
+    if (!j.teamId) return null
+    const own = teams.find((t) => t.id === j.teamId)
+    const chat = contacts?.chats.find((c) => c.jobId === j.id)
+    const blocked = chat?.blocked || contacts?.muted.includes(j.teamId)
+    const active = byId.has(j.id) && !failure && sourceFor(j)?.status === 'live'
+    if (own)
+      return (
+        <>
+          <small>Your hiring team</small>
+          <button
+            className="btn yellow"
+            onClick={() => {
+              setTeam(own)
+              inbox()
+            }}
+          >
+            <MessagesSquare />
+            Team inbox
+          </button>
+        </>
+      )
+    if (!signed && (!clerk || !database)) return <small>Sign-in is unavailable in this preview.</small>
+    if (signed && contactError)
+      return (
+        <button className="btn" onClick={() => requestContacts((n) => n + 1)}>
+          Retry chat status
+        </button>
+      )
+    if (!active || blocked)
+      return (
+        <>
+          <small>
+            {blocked
+              ? 'Company blocked'
+              : failure || sourceFor(j)?.status !== 'live'
+                ? 'Availability unknown'
+                : 'Opening closed'}
+          </small>
+          {(chat || blocked) && (
+            <button className="btn" onClick={() => inbox(chat?.id)}>
+              {chat ? 'Open chat' : 'Open inbox'}
+            </button>
+          )}
+        </>
+      )
+    return (
+      <>
+        <button disabled={signed && !contacts} className="btn" onClick={() => interact(j, 'message')}>
+          <MessagesSquare />
+          {details ? 'Message team' : chat ? 'Open chat' : 'Message'}
+        </button>
+        {chat?.appliedAt ? (
+          <small>Application submitted</small>
+        ) : (
+          <button
+            disabled={signed && (!contacts || status !== 'ready')}
+            className="btn yellow"
+            onClick={() => interact(j, 'apply')}
+          >
+            Apply <ArrowUpRight />
+          </button>
+        )}
+      </>
+    )
+  }
   function view(j: Job) {
+    if (j.teamId) requestContacts((n) => n + 1)
     setTarget(j)
     open('Job details')
   }
@@ -512,6 +705,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
           </div>
           <ChevronRight />
         </button>
+        {j.teamId && <div className="rowContact">{directActions(j)}</div>}
         <div className="rowActions">
           {app && <span className="status">{app.stage}</span>}
           {page === 'Applications' && app && (
@@ -554,18 +748,6 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
           {name === 'Saved' && saved.length > 0 && <b>{saved.length}</b>}
         </button>
       ))}
-      {inHiring && (
-        <>
-          <button onClick={switcher}>
-            <ArrowLeftRight />
-            <span>Workspaces</span>
-          </button>
-          <button onClick={personal}>
-            <UserRound />
-            <span>Personal</span>
-          </button>
-        </>
-      )}
     </nav>
   )
   const guest = !userId || !database
@@ -650,7 +832,11 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
           onDraft={setSetup}
           onHire={() => hiring(teams[0] || null)}
           onCancel={() => editSetup(false)}
-          onComplete={(data) => {
+          onComplete={(data, choice) => {
+            if (choice)
+              void network(userId, { kind: 'setVisibility', enabled: true, ...choice }).catch(() =>
+                notify('Sharing couldn’t be confirmed. Check your card in Profile.'),
+              )
             setSetup(data)
             editSetup(false)
             pin('')
@@ -666,13 +852,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
     <div className="workspace" {...sounds.events}>
       <aside>
         <Brand />
-        {signed && !inHiring && (
-          <button className="workspaceSwitch" onClick={switcher}>
-            <Building2 />
-            Hiring workspace
-            <ChevronDown />
-          </button>
-        )}
+        {signed && <WorkspaceSwitch team={team} hiring={inHiring} onOpen={switcher} />}
         {reviewer && (
           <a href="/review" className="textBtn reviewNav">
             Company review
@@ -737,7 +917,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
       </aside>
       <main>
         <header className="soundHeader">
-          <Brand />
+          {signed ? <WorkspaceSwitch team={team} hiring={inHiring} onOpen={switcher} /> : <Brand />}
           <h1>
             {page}
             {page === 'Discover' && (
@@ -797,7 +977,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
             team={team}
             inviteToken={invite || undefined}
             onTeam={hiring}
-            onInbox={() => navigate('Inbox')}
+            onInbox={inbox}
             onPersonal={personal}
           />
         ) : page === 'Inbox' && signed ? (
@@ -806,6 +986,9 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
             userId={userId}
             team={team || undefined}
             contact={contact}
+            initialThreadId={initialThreadId}
+            onDiscover={browseDirect}
+            directCount={directJobs.length}
             onExit={() => navigate(team ? 'Hiring' : 'Discover')}
           />
         ) : page === 'Discover' ? (
@@ -834,6 +1017,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
                       signal={current.reasons}
                       index={phase}
                       choose={choose}
+                      actions={directActions(job)}
                       details={() => {
                         sounds.play('tap')
                         view(job)
@@ -896,10 +1080,17 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
                   <p>
                     {!jobs.length
                       ? 'We couldn’t load any listings. Check job sources or try again.'
-                      : count || recent || direct
-                        ? 'Try a different search or relax a filter.'
-                        : 'You’ve reviewed the available jobs. Check your saves or come back for new listings.'}
+                      : direct && !directJobs.length
+                        ? 'No other companies have open jobs here right now.'
+                        : count || recent || direct
+                          ? 'Try a different search or relax a filter.'
+                          : 'You’ve reviewed the available jobs. Check your saves or come back for new listings.'}
                   </p>
+                  {direct && !!directJobs.length && (
+                    <button className="btn" onClick={browseDirect}>
+                      Browse all direct jobs
+                    </button>
+                  )}
                   {count || recent || direct ? (
                     <button
                       className="btn yellow"
@@ -992,6 +1183,13 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
                   <button className="btn" onClick={() => open('Account')}>
                     <Building2 /> Sign in to hire or join a company
                   </button>
+                )}
+                {signed && (
+                  <Visibility
+                    userId={userId}
+                    headline={state.profile.headline}
+                    skills={state.profile.skills}
+                  />
                 )}
                 <ProfileForm
                   key={JSON.stringify(state.profile)}
@@ -1087,6 +1285,9 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
           close={() => {
             if (popup === 'Account' && (invite || location.hash.startsWith('#opening='))) {
               forgetInvite()
+              try {
+                sessionStorage.removeItem('aj-intent')
+              } catch {}
               history.replaceState(null, '', '/')
             }
             open(null)
@@ -1123,6 +1324,39 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
           )}
           {popup === 'Filters' && <FilterForm initial={f} apply={filters} />}
           {popup === 'Job sources' && <FeedInfo sources={sources} refresh={load} loading={loading} />}
+          {popup === 'Direct jobs' && (
+            <div className="fields directDirectory">
+              <p>
+                These companies posted directly on Anti-Jobster. Open a role to message its team or
+                apply. Your saves stay private.
+              </p>
+              {!directJobs.length && <p>No other companies are hiring here right now.</p>}
+              {directJobs.map((j) => (
+                <button key={j.id} className="rowPrimary" onClick={() => view(j)}>
+                  <Logo company={j.company} direct />
+                  <div>
+                    <strong>{j.title}</strong>
+                    <span>
+                      {j.company} · {j.location} · {j.verified ? 'Verified' : 'Unverified'}
+                    </span>
+                  </div>
+                  <ChevronRight />
+                </button>
+              ))}
+            </div>
+          )}
+          {popup === 'Apply to company' && target && signed && (
+            <Apply
+              job={target}
+              userId={userId}
+              alias={contacts?.chats.find((c) => c.jobId === target.id)?.alias}
+              onClose={() => view(target)}
+              onSent={(id) => {
+                void reload()
+                inbox(id)
+              }}
+            />
+          )}
           {popup === 'Job details' && target && (
             <Details
               job={target}
@@ -1130,23 +1364,8 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
               available={byId.has(target.id)}
               source={failure ? undefined : sourceFor(target)}
               toggle={toggle}
-              owned={teams.some((t) => t.id === target.teamId)}
-              contact={() => {
-                if (!signed) {
-                  if (clerk) {
-                    history.replaceState(null, '', '/#opening=' + target.id)
-                    open('Account')
-                  } else notify('Sign-in is unavailable.')
-                  return
-                }
-                navigate('Inbox')
-                setContact({
-                  jobId: target.id,
-                  title: target.title,
-                  company: target.company,
-                  verified: target.verified,
-                })
-              }}
+              actions={directActions(target, true)}
+              browseDirect={directJobs.length ? browseDirect : undefined}
               app={tracked}
               signal={ranked.find((r) => r.job.id === target.id)?.reasons || []}
               track={() => open(tracked ? 'Update application' : 'Log application')}

@@ -81,6 +81,7 @@ export function saveSetup(userId: string, input: SetupMutation): Promise<SetupDa
   const { answers, step, complete, revision, version } = setupMutation.parse(input)
   const { headline, skills, ...preferences } = answers
   return asSeeker(userId, async (tx) => {
+    await tx.$queryRaw`SELECT 1::int FROM pg_advisory_xact_lock(hashtextextended(${'card:' + userId},0))`
     // Serialize all setup/state writers on their own seeker row, even the
     // initial two requests from different tabs of a brand new account.
     if (!version && !revision) await tx.seeker.createMany({ data: [{ userId }], skipDuplicates: true })

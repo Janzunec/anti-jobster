@@ -1,3 +1,15 @@
+import { eligibleCard, visibility } from './visibility'
+import {
+  authorize,
+  authorizedTeams,
+  bindNew,
+  bindJoined,
+  removeRecruiter,
+  renameTeam,
+  defaultPolicy,
+} from './org-bridge'
+import type { OrganizationAuthority } from './organizations'
+import type { Job } from './types'
 import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { Prisma } from '../generated/prisma/client'
@@ -52,6 +64,31 @@ const thread = { teamId: uuid.optional(), threadId: uuid }
 const mail = { requestId: uuid, body: text(2000, 1) }
 export const actionSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('teams') }),
+  z.strictObject({ kind: z.literal('visibility') }),
+  z.strictObject({
+    kind: z.literal('setVisibility'),
+    enabled: z.boolean(),
+    version: z.int().nonnegative(),
+    headline: text(100),
+    skills: z.array(text(50, 1)).max(24),
+  }),
+  z.strictObject({ kind: z.literal('candidates'), teamId, jobId }),
+  z.strictObject({
+    kind: z.literal('outreach'),
+    teamId,
+    jobId,
+    candidateId: z.string().regex(/^[a-f0-9]{64}$/),
+    body: text(1200, 1),
+    requestId: uuid,
+  }),
+  z.strictObject({
+    kind: z.literal('apply'),
+    jobId,
+    alias: text(60, 1),
+    body: text(2000, 20),
+    requestId: uuid,
+  }),
+  z.strictObject({ kind: z.literal('myContacts') }),
   z.strictObject({ kind: z.literal('createTeam'), ...company, displayName: text(60, 1) }),
   z.strictObject({ kind: z.literal('preview'), token }),
   z.strictObject({ kind: z.literal('join'), token }),
@@ -116,15 +153,20 @@ async function viewTeam(tx: Tx, team: Team) {
   return { team, members, openings, invites }
 }
 
-async function manage(tx: Tx, a: Extract<Action, { teamId: string }>) {
+async function manage(
+  tx: Tx,
+  a: Exclude<Extract<Action, { teamId: string }>, { kind: 'outreach' | 'candidates' }>,
+  authority: OrganizationAuthority | undefined,
+) {
   const id = a.teamId
-  if (a.kind !== 'team') await lock(tx, 'team:' + id)
+
   const team = await membership(tx, id)
   if (a.kind === 'team') return viewTeam(tx, team)
   if (team.role !== 'owner') forbidden()
   const where = sql`team_id=${id}::uuid AND owner_id=aj_actor()`
   let changed = 0
   if (a.kind === 'updateTeam') {
+    if (team.name !== a.name) await renameTeam(tx, id, a.name, authority)
     await tx.$executeRaw`UPDATE aj_team SET name=${a.name},website=${a.website},about=${a.about}
      WHERE id=${id}::uuid AND owner_id=aj_actor()`
     return membership(tx, id)
@@ -133,7 +175,7 @@ async function manage(tx: Tx, a: Extract<Action, { teamId: string }>) {
     await tx.$executeRaw(sql`DELETE FROM aj_invite WHERE ${where} AND expires<=now()`)
     const [counts] = await tx.$queryRaw<{ n: number }[]>(sql`SELECT
       ((SELECT count(*) FROM aj_invite WHERE ${where})+(SELECT count(*) FROM aj_member WHERE ${where}))::int n`)
-    if (counts.n >= 51) limited('This workspace has reached 50 recruiters and pending invitations.')
+    if (counts.n >= 20) limited('This workspace has reached 19 recruiters and pending invitations.')
     const token = randomBytes(32).toString('base64url')
     await tx.$executeRaw`INSERT INTO aj_invite(team_id,owner_id,name,digest)
      VALUES(${id}::uuid,aj_actor(),${a.name},${digest(token)})`
@@ -141,6 +183,7 @@ async function manage(tx: Tx, a: Extract<Action, { teamId: string }>) {
   }
   if (a.kind === 'cancelInvite')
     changed = await tx.$executeRaw(sql`DELETE FROM aj_invite WHERE ${where} AND id=${a.inviteId}::uuid`)
+  if (a.kind === 'removeMember') await removeRecruiter(tx, id, a.memberId, authority)
   if (a.kind === 'removeMember')
     changed = await tx.$executeRaw(
       sql`DELETE FROM aj_member WHERE ${where} AND id=${a.memberId}::uuid AND role='recruiter'`,
@@ -197,7 +240,10 @@ function inboxScope(teamId?: string) {
 }
 const threadQuery = sql`SELECT t.id,t.team_id AS "companyId",t.job_id AS "jobId",t.company,t.title,t.alias,
  COALESCE((SELECT c.verified FROM aj_team c WHERE c.id=t.team_id AND c.name=t.company),false) verified,
- last.body AS "last",last.sent AS "updatedAt",t.blocked,NOT t.blocked AS "canReply",
+ last.body AS "last",last.sent AS "updatedAt",t.blocked, t.pending,t.introduced_by IS NOT NULL AS introduced,
+ NOT t.blocked AND (NOT t.pending OR t.seeker=aj_actor()) AS "canReply",
+ NOT t.blocked AND NOT t.pending AS "companyCanSend",
+ (SELECT sent FROM aj_message WHERE thread_id=t.id AND application LIMIT 1) AS "appliedAt",
  EXISTS(SELECT FROM aj_message incoming WHERE incoming.thread_id=t.id AND
     incoming.side=CASE WHEN t.seeker=aj_actor() THEN 'company' ELSE 'seeker' END AND incoming.seq>coalesce(r.seq,0)) AS unread
  FROM aj_thread t JOIN LATERAL
@@ -211,11 +257,11 @@ async function writeMessage(
   a: Extract<Action, { body: string }>,
 ) {
   const [prior] = await tx.$queryRaw<
-    { thread: string; body: string }[]
-  >`SELECT thread_id AS thread,body FROM aj_message
+    { thread: string; body: string; application: boolean }[]
+  >`SELECT thread_id AS thread,body,application FROM aj_message
    WHERE sender=aj_actor() AND request_id=${a.requestId}::uuid`
   if (prior) {
-    if (prior.thread !== id || prior.body !== a.body)
+    if (prior.thread !== id || prior.body !== a.body || prior.application !== (a.kind === 'apply'))
       throw new NetworkError(409, 'Message changed. Refresh the conversation.')
     return { threadId: id }
   }
@@ -223,36 +269,179 @@ async function writeMessage(
     { n: number }[]
   >`SELECT count(*)::int n FROM aj_message WHERE sender=aj_actor() AND sent>now()-interval '1 minute'`
   if (rate.n >= 20) limited('Please wait a minute before sending more messages.')
-  await tx.$executeRaw`INSERT INTO aj_message(thread_id,sender,side,body,request_id)
-   VALUES(${id}::uuid,aj_actor(),${side},${a.body},${a.requestId}::uuid)`
+  await tx.$executeRaw`INSERT INTO aj_message(thread_id,sender,side,body,request_id,application)
+   VALUES(${id}::uuid,aj_actor(),${side},${a.body},${a.requestId}::uuid,${a.kind === 'apply'})`
+  if (side === 'seeker')
+    await tx.$executeRaw`UPDATE aj_thread SET pending=false WHERE id=${id}::uuid AND seeker=aj_actor() AND pending`
   return { threadId: id }
 }
-async function contact(tx: Tx, a: Extract<Action, { kind: 'contact' }>) {
+type Direct = {
+  team: string
+  title: string
+  company: string
+  verified: boolean
+  mode: string
+  type: string
+  location: string
+  skills: string[]
+  salary: string
+  summary: string
+  published: Date
+}
+async function currentJob(tx: Tx, id: string): Promise<Job> {
+  const [job] = await tx.$queryRaw<
+    Direct[]
+  >`SELECT j.team_id AS team,j.title,c.name AS company,c.verified,
+  j.mode,j.type,j.location,j.skills,j.salary,left(j.description,320) AS summary,j.published
+  FROM aj_opening j JOIN aj_team c ON c.id=j.team_id WHERE j.id=${id} AND j.status='published'`
+  if (!job) throw new NetworkError(410, 'This opening is no longer available.')
+  const { team, published, ...fields } = job
+  return {
+    ...fields,
+    id,
+    teamId: team,
+    source: 'Anti-Jobster',
+    department: '',
+    url: 'https://anti-jobster.vercel.app/#opening=' + id,
+    posted: published.toISOString(),
+  }
+}
+async function contact(tx: Tx, a: Extract<Action, { kind: 'contact' | 'apply' }>) {
   await lock(tx, 'job:' + a.jobId)
-  const [job] = await tx.$queryRaw<{ team: string; title: string; company: string }[]>`
-   SELECT j.team_id AS team,j.title,c.name AS company FROM aj_opening j JOIN aj_team c ON c.id=j.team_id
-   WHERE j.id=${a.jobId} AND j.status='published' AND NOT EXISTS
-    (SELECT FROM aj_member m WHERE m.user_id=aj_actor() AND m.team_id=j.team_id)`
-  if (!job) throw new NetworkError(410, 'This opening is unavailable or belongs to your own team.')
+  const job = await currentJob(tx, a.jobId)
+  const team = job.teamId!
+  const [state] = await tx.$queryRaw<{ staff: boolean; blocked: boolean }[]>`
+  SELECT aj_staff(${team}::uuid,aj_actor()) AS staff, EXISTS(SELECT FROM aj_block WHERE team_id=${team}::uuid AND seeker=aj_actor()) AS blocked`
+  if (state.staff)
+    throw new NetworkError(410, 'You belong to this company. Open your team inbox instead.')
+  if (state.blocked)
+    throw new NetworkError(409, 'You blocked this company. Unblock it in your inbox first.')
   const [existing] = await tx.$queryRaw<
-    { id: string }[]
-  >`SELECT id FROM aj_thread WHERE seeker=aj_actor() AND job_id=${a.jobId}`
+    { id: string; alias: string }[]
+  >`SELECT id,alias FROM aj_thread WHERE seeker=aj_actor() AND job_id=${a.jobId}`
   if (existing) {
     const [prior] = await tx.$queryRaw<
       { id: string }[]
-    >`SELECT id FROM aj_message WHERE thread_id=${existing.id}::uuid AND sender=aj_actor() AND request_id=${a.requestId}::uuid AND body=${a.body}`
+    >`SELECT id FROM aj_message WHERE thread_id=${existing.id}::uuid AND sender=aj_actor() AND request_id=${a.requestId}::uuid AND body=${a.body} AND application=${a.kind === 'apply'}`
     if (prior) return { threadId: existing.id }
-    throw new NetworkError(409, 'A conversation already exists. Open your inbox to reply.')
+    if (a.kind === 'contact')
+      throw new NetworkError(409, 'A conversation already exists. Open your inbox to reply.')
+    if (existing.alias !== a.alias)
+      throw new NetworkError(409, 'This conversation changed. Reopen the job to use its display name.')
+    if (
+      (
+        await tx.$queryRaw<
+          unknown[]
+        >`SELECT 1 FROM aj_message WHERE thread_id=${existing.id}::uuid AND application`
+      ).length
+    )
+      throw new NetworkError(409, 'Already submitted. Open your inbox to view the application.')
   }
-  const [rate] = await tx.$queryRaw<
-    { n: number }[]
-  >`SELECT count(*)::int n FROM aj_thread WHERE seeker=aj_actor() AND created>now()-interval '1 hour'`
-  if (rate.n >= 10) limited('You can start up to ten conversations in an hour. Please try again later.')
+  let id = existing?.id
+  if (!id) {
+    const [rate] = await tx.$queryRaw<
+      { n: number }[]
+    >`SELECT count(*)::int n FROM aj_thread WHERE seeker=aj_actor() AND introduced_by IS NULL AND created>now()-interval '1 hour'`
+    if (rate.n >= 10)
+      limited('You can start up to ten conversations in an hour. Please try again later.')
+    const [created] = await tx.$queryRaw<
+      { id: string }[]
+    >`INSERT INTO aj_thread(team_id,job_id,seeker,alias,company,title)
+    VALUES(${team}::uuid,${a.jobId},aj_actor(),${a.alias},${job.company},${job.title}) RETURNING id`
+    id = created.id
+  }
+  const result = await writeMessage(tx, id, 'seeker', a)
+  if (a.kind === 'apply') {
+    // No private tracker fields are copied to the application. Preserve
+    // existing private notes when adding a confirmed receipt.
+    await tx.$executeRaw`INSERT INTO "Seeker"("userId",revision,"updatedAt") VALUES(aj_actor(),1,now())
+     ON CONFLICT ("userId") DO UPDATE SET revision="Seeker".revision+1,"lastRequest"=null,"updatedAt"=now()`
+    await tx.$executeRaw`INSERT INTO "Application"("userId","jobId",stage,snapshot,"updatedAt")
+    VALUES(aj_actor(),${job.id},'applied',${JSON.stringify(job)}::jsonb,now())
+    ON CONFLICT ("userId","jobId") DO UPDATE SET "updatedAt"=now(),snapshot=excluded.snapshot`
+  }
+  return result
+}
+
+type Projection = {
+  person: string
+  alias: string
+  headline: string
+  skills: string[]
+  filters: unknown
+  prefs: unknown
+  id: string
+  threadId: string | null
+}
+async function discover(
+  tx: Tx,
+  userId: string,
+  a: Extract<Action, { kind: 'candidates' | 'outreach' }>,
+  authority: OrganizationAuthority | undefined,
+) {
+  const sending = a.kind === 'outreach'
+  if (sending) await lock(tx, 'job:' + a.jobId)
+  const job = await currentJob(tx, a.jobId)
+  if (job.teamId !== a.teamId) forbidden()
+  const [member] = await tx.$queryRaw<
+    unknown[]
+  >`SELECT 1 FROM aj_opening j JOIN aj_member m ON m.team_id=j.team_id WHERE j.id=${a.jobId}
+   AND m.user_id=aj_actor() AND (m.role='owner' OR j.assignee=m.id)`
+  if (!member) forbidden()
+  await tx.$queryRaw`SELECT set_config('app.opening_id',${a.jobId},true)`
+  // A different opaque identifier for each role and sharing revision. Existing
+  // in-app aliases, activity and other jobs do not affect inclusion or order.
+  const projection = sql`SELECT c.user_id AS person,c.alias,c.headline,c.skills,c.filters,c.prefs,t.id AS "threadId",
+   encode(sha256(convert_to(c.nonce::text||${a.jobId},'UTF8')),'hex') AS id
+   FROM aj_card c LEFT JOIN aj_thread t ON t.job_id=${a.jobId} AND t.seeker=c.user_id
+   WHERE c.enabled AND c.user_id<>aj_actor()`
+  if (!sending) {
+    const cards = await tx.$queryRaw<Projection[]>(sql`${projection} ORDER BY c.alias,c.nonce`)
+    const candidates = cards.flatMap((c) => {
+      const evidence = eligibleCard(job, c)
+      if (!evidence.length) return []
+      const { id, alias, headline, skills, threadId } = c
+      return [{ id, alias, headline, skills, evidence, threadId }]
+    })
+    return { candidates }
+  }
+  function gone(): never {
+    throw new NetworkError(409, 'This introduction is no longer available. Refresh People.')
+  }
+  const select = async () =>
+    (
+      await tx.$queryRaw<Projection[]>(sql`SELECT * FROM (${projection}) pool WHERE id=${a.candidateId}`)
+    )[0]
+  const before = await select()
+  if (!before) gone()
+  await lock(tx, 'card:' + before.person)
+  // Recheck identity, membership, restrictions, blocks and opt-in while the
+  // same consent lock is held by all writers, including preference updates.
+  await authorize(tx, userId, a.teamId, authority)
+  const c = await select()
+  if (!c || !eligibleCard(job, c).length) gone()
+  if (c.threadId) {
+    const [prior] = await tx.$queryRaw<
+      unknown[]
+    >`SELECT 1 FROM aj_message WHERE sender=aj_actor() AND thread_id=${c.threadId}::uuid AND request_id=${a.requestId}::uuid AND body=${a.body}`
+    if (prior) return { threadId: c.threadId }
+    throw new NetworkError(409, 'This conversation already exists. Open the existing chat from People.')
+  }
+  const [counts] = await tx.$queryRaw<{ actor: number; team: number }[]>`
+   SELECT count(*) FILTER(WHERE actor=aj_actor())::int actor,count(*) FILTER(WHERE team_id=${a.teamId}::uuid)::int team
+   FROM aj_meter WHERE created>now()-interval '24 hours'`
+  if (counts.actor >= 20 || counts.team >= 10)
+    limited('Daily introduction limit reached. Try again later.')
+  // The partial unique index covers all assignments and a second job without
+  // revealing any other job or the status of an unrelated conversation.
   const [created] = await tx.$queryRaw<
     { id: string }[]
-  >`INSERT INTO aj_thread(team_id,job_id,seeker,alias,company,title)
- VALUES(${job.team}::uuid,${a.jobId},aj_actor(),${a.alias},${job.company},${job.title}) RETURNING id`
-  return writeMessage(tx, created.id, 'seeker', a)
+  >`INSERT INTO aj_thread(team_id,job_id,seeker,alias,company,title,introduced_by,intro_request,pending)
+  VALUES(${a.teamId}::uuid,${a.jobId},${c.person},${c.alias},${job.company},${job.title},aj_actor(),${a.requestId}::uuid,true)
+  ON CONFLICT DO NOTHING RETURNING id`
+  if (!created) gone()
+  await tx.$executeRaw`INSERT INTO aj_meter(team_id,actor) VALUES(${a.teamId}::uuid,aj_actor())`
+  return writeMessage(tx, created.id, 'company', a)
 }
 
 async function mailbox(
@@ -261,7 +450,6 @@ async function mailbox(
 ) {
   const teamId = a.kind === 'block' ? undefined : a.teamId
   if (teamId) {
-    if (a.kind === 'send') await lock(tx, 'team:' + teamId)
     await membership(tx, teamId)
   }
   const scope = inboxScope(teamId)
@@ -279,16 +467,27 @@ async function mailbox(
   }
   const id = a.threadId,
     side = teamId ? 'company' : 'seeker'
+  if (a.kind === 'block') {
+    const [subject] = await tx.$queryRaw<
+      { company: string }[]
+    >`SELECT team_id AS company FROM aj_thread WHERE id=${id}::uuid AND seeker=aj_actor()`
+    if (!subject) forbidden()
+    await lock(tx, 'team:' + subject.company)
+  }
   if (a.kind === 'send' || a.kind === 'block') await lock(tx, 'thread:' + id)
   const [thread] = await tx.$queryRaw<Thread[]>(sql`${threadQuery} WHERE ${scope} AND t.id=${id}::uuid`)
   if (!thread) forbidden()
   if (a.kind === 'send') {
-    if (thread.blocked) throw new NetworkError(409, 'This conversation is paused.')
+    if (!thread.canReply) throw new NetworkError(409, 'This conversation is paused.')
     return writeMessage(tx, id, side, a)
   }
   if (a.kind === 'block') {
+    if (a.blocked)
+      await tx.$executeRaw`INSERT INTO aj_block(team_id,seeker) VALUES(${thread.companyId}::uuid,aj_actor()) ON CONFLICT DO NOTHING`
+    else
+      await tx.$executeRaw`DELETE FROM aj_block WHERE team_id=${thread.companyId}::uuid AND seeker=aj_actor()`
     const n =
-      await tx.$executeRaw`UPDATE aj_thread SET blocked=${a.blocked} WHERE id=${id}::uuid AND seeker=aj_actor()`
+      await tx.$executeRaw`UPDATE aj_thread SET blocked=${a.blocked} WHERE team_id=${thread.companyId}::uuid AND seeker=aj_actor()`
     if (!n) forbidden()
     return { ok: true }
   }
@@ -299,22 +498,49 @@ async function mailbox(
     if (!n) forbidden()
     return { ok: true }
   }
-  const messages = await tx.$queryRaw<Message[]>`SELECT id,body,sent AS "sentAt",side,
+  const messages = await tx.$queryRaw<Message[]>`SELECT id,body,sent AS "sentAt",side,application,
     seq<=coalesce((SELECT max(seq) FROM aj_receipt WHERE thread_id=${id}::uuid AND side<>${side}),0) AS "lastRead"
     FROM aj_message WHERE thread_id=${id}::uuid ORDER BY seq`
   if (!messages.length) forbidden()
   return { thread, messages }
 }
 
-export function runAction(userId: string, a: Action) {
+export function runAction(
+  userId: string,
+  a: Action,
+  authority: OrganizationAuthority | undefined = defaultPolicy,
+) {
   return asSeeker(userId, async (tx) => {
-    if (a.kind === 'teams')
+    if (a.kind === 'teams') {
+      const teams = await tx.$queryRaw<Team[]>(sql`${teamQuery} ORDER BY c.created,c.id`)
       return {
         reviewer: userId === process.env.AJ_PLATFORM_ADMIN_ID,
-        teams: await tx.$queryRaw<Team[]>(sql`${teamQuery} ORDER BY c.created,c.id`),
+        teams: await authorizedTeams(tx, userId, teams, authority),
       }
-    if (['contact', 'send', 'createTeam', 'join'].includes(a.kind)) await lock(tx, 'user:' + userId)
+    }
+    if (a.kind === 'myContacts') {
+      const chats = await tx.$queryRaw`SELECT t.job_id AS "jobId",t.id,t.alias,t.blocked,
+       (SELECT sent FROM aj_message WHERE thread_id=t.id AND application LIMIT 1) AS "appliedAt"
+       FROM aj_thread t WHERE t.seeker=aj_actor()`
+      const muted = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT team_id as id FROM aj_block WHERE seeker=aj_actor()`
+      return { chats, muted: muted.map((m) => m.id) }
+    }
+    if (a.kind === 'setVisibility' || a.kind === 'visibility') {
+      if (a.kind === 'setVisibility') await lock(tx, 'card:' + userId)
+      return visibility(tx, a.kind === 'setVisibility' ? a : undefined)
+    }
+    if (['contact', 'apply', 'outreach', 'send', 'createTeam', 'join', 'block'].includes(a.kind))
+      await lock(tx, 'user:' + userId)
+    if ('teamId' in a && a.teamId) {
+      if (!['team', 'inbox', 'unread', 'thread', 'read', 'candidates'].includes(a.kind))
+        await lock(tx, 'team:' + a.teamId)
+      await authorize(tx, userId, a.teamId, authority)
+    }
+    if (a.kind === 'outreach' || a.kind === 'candidates') return discover(tx, userId, a, authority)
     if (a.kind === 'createTeam') {
+      await lock(tx, 'anti-jobster/organizations')
       const [count] = await tx.$queryRaw<
         { n: number }[]
       >`SELECT count(*)::int n FROM aj_team WHERE owner_id=aj_actor()`
@@ -323,6 +549,7 @@ export function runAction(userId: string, a: Action) {
         VALUES(aj_actor(),${a.name},${a.website},${a.about}) RETURNING id`
       await tx.$executeRaw`INSERT INTO aj_member(team_id,owner_id,user_id,name,role) VALUES
         (${row.id}::uuid,aj_actor(),aj_actor(),${a.displayName},'owner')`
+      await bindNew(tx, userId, row.id, a.name, authority)
       return membership(tx, row.id)
     }
     if (a.kind === 'preview') {
@@ -335,13 +562,21 @@ export function runAction(userId: string, a: Action) {
       return link || invalidLink()
     }
     if (a.kind === 'join') {
+      const hash = digest(a.token)
+      await tx.$queryRaw`SELECT set_config('app.invite_digest',${hash},true)`
+      const [entry] = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT team_id AS id FROM aj_invite WHERE digest=${hash} AND expires>now()`
+      if (!entry) invalidLink()
+      await lock(tx, 'team:' + entry.id)
       const [row] = await tx.$queryRaw<
         { id: string | null }[]
       >`SELECT aj_accept_invite(${digest(a.token)}) AS id`
-      if (!row?.id) invalidLink()
+      if (!row?.id || row.id !== entry.id) invalidLink()
+      await bindJoined(tx, userId, row.id, authority)
       return membership(tx, row.id)
     }
-    if (a.kind === 'contact') return contact(tx, a)
+    if (a.kind === 'contact' || a.kind === 'apply') return contact(tx, a)
     if (
       a.kind === 'inbox' ||
       a.kind === 'thread' ||
@@ -351,6 +586,6 @@ export function runAction(userId: string, a: Action) {
       a.kind === 'block'
     )
       return mailbox(tx, a)
-    return manage(tx, a)
+    return manage(tx, a, authority)
   })
 }

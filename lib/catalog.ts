@@ -13,7 +13,7 @@ export async function published(id?: string): Promise<Posting[]> {
     const rows = await tx.$queryRaw<
       (Pick<Job, 'id' | 'title' | 'mode' | 'salary' | 'type' | 'company' | 'location' | 'skills'> & {
         teamId: string
-        verified:boolean
+        verified: boolean
         about: string
         website: string
         description: string
@@ -62,5 +62,5 @@ export async function catalog() {
     status: direct ? 'live' : 'offline',
     time: direct ? Date.now() : null,
   }
-  return { jobs: combined, sources: direct?.length === 0 ? sources : [...sources, local] }
+  return { jobs: combined, sources: !databaseUrl() ? sources : [...sources, local] }
 }

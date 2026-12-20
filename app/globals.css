@@ -1871,3 +1871,85 @@ input[type='checkbox'] {
     display: none;
   }
 }
+
+.nativeCard .listing {
+  padding-bottom: 12px;
+}
+.nativeCard .sky {
+  height: clamp(70px, 13vh, 135px);
+}
+.cardActions,
+.rowContact,
+.nativeFoot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cardActions {
+  padding: 0 29px 20px;
+  background: white;
+}
+.rowContact {
+  margin: 14px 0;
+  gap: 8px;
+}
+:is(.cardActions, .rowContact, .nativeFoot) .btn {
+  flex: 1 1 auto;
+  font-size: 15px;
+  padding: 9px 14px;
+  min-height: 44px;
+  gap: 7px;
+  white-space: nowrap;
+}
+.rowContact .btn {
+  flex: 0 1 auto;
+}
+:is(.rowContact, .cardActions, .nativeFoot) small {
+  font-weight: 700;
+  color: #51495b;
+}
+.directDirectory .rowPrimary {
+  padding-block: 14px;
+  border-top: 1px solid var(--hair);
+  overflow-wrap: anywhere;
+}
+.directDirectory .rowPrimary strong {
+  display: block;
+}
+.notice .textBtn {
+  display: flex;
+  margin-top: 8px;
+  text-align: left;
+}
+@media (max-width: 620px) {
+  .cardActions {
+    padding: 0 18px 17px;
+  }
+  .nativeCard .sky {
+    height: clamp(65px, 10svh, 85px);
+  }
+  .nativeFoot {
+    gap: 6px;
+    padding: 11px 12px 16px;
+  }
+  :is(.rowContact, .nativeFoot) .btn {
+    font-size: 14px;
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .nativeFoot .btn svg {
+    width: 16px;
+  }
+  .nativeCard .directBadge {
+    padding-block: 3px;
+  }
+  .nativeCard .listing h2 {
+    margin-top: 7px;
+  }
+}
+@media (max-width: 380px) {
+  .nativeFoot .btn svg {
+    display: none;
+  }
+}

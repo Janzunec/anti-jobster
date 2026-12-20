@@ -1,0 +1,116 @@
+.trigger {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  justify-content: flex-start;
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  gap: 10px;
+  min-height: 54px;
+  padding: 8px 11px;
+  border: var(--line);
+  background: #fff5cb;
+  border-radius: 14px;
+  box-shadow: 2px 2px var(--ink);
+  color: var(--ink);
+}
+.trigger[data-hiring='true'] {
+  background: #eee8ff;
+}
+.trigger:hover {
+  background: #ffed9d;
+}
+.trigger[data-hiring='true']:hover {
+  background: #e1d7ff;
+}
+.trigger:active {
+  box-shadow: none;
+  transform: translate(1px, 1px);
+}
+.icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 31px;
+  height: 31px;
+  background: var(--yellow);
+  border-radius: 9px;
+  border: 1.5px solid var(--ink);
+}
+.trigger[data-hiring='true'] .icon {
+  background: #cbbaff;
+}
+.icon svg {
+  width: 18px;
+  height: 18px;
+}
+.label {
+  min-width: 0;
+}
+.label small {
+  margin-bottom: 2px;
+  text-transform: uppercase;
+  font-size: 10px;
+  line-height: 1.15;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: #524a4d;
+}
+.label strong {
+  display: block;
+  line-height: 1.3;
+  font-size: 15px;
+  letter-spacing: -0.3px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trigger .chevron {
+  width: 17px;
+  height: 17px;
+  stroke-width: 2.6px;
+  margin-left: auto;
+}
+@media (min-width: 881px) {
+  header .trigger {
+    display: none;
+  }
+}
+@media (max-width: 880px) {
+  aside .trigger {
+    display: none;
+  }
+  .trigger {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 116px;
+    max-width: min(42vw, 230px);
+    min-height: 44px;
+    padding: 6px 9px;
+    gap: 7px;
+    border-radius: 12px;
+  }
+  .icon {
+    height: 26px;
+    width: 26px;
+    border-radius: 8px;
+  }
+  .icon svg {
+    width: 16px;
+    height: 16px;
+  }
+  .label small {
+    display: none;
+  }
+  .label strong {
+    font-size: 14px;
+  }
+}
+@media (max-width: 375px) {
+  .trigger {
+    gap: 5px;
+    padding-inline: 7px;
+  }
+}

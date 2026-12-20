@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { authorize, authorizedTeams, defaultPolicy } from './org-bridge'
 import { asSeeker } from './store'
 import { NetworkError } from './network'
 export const reviewSchema = z.strictObject({
@@ -24,6 +25,7 @@ export function review(userId: string, admin: boolean, action?: z.infer<typeof r
       const { teamId, version, action: kind, note } = action
       if (!admin && kind !== 'request') throw new NetworkError(403, 'Platform review required.')
       await tx.$queryRaw`SELECT 1::int FROM pg_advisory_xact_lock(hashtextextended(${'team:' + teamId},0))`
+      if (kind === 'request') await authorize(tx, userId, teamId, defaultPolicy)
       const [c] = await tx.$queryRaw<
         { owned: boolean; website: string; verified: boolean; version: string; action: string }[]
       >`
@@ -55,6 +57,15 @@ export function review(userId: string, admin: boolean, action?: z.infer<typeof r
      FROM aj_team c LEFT JOIN LATERAL (SELECT id,action FROM aj_review_event WHERE team_id=c.id ORDER BY id DESC LIMIT 1) last ON true
      WHERE c.owner_id=aj_actor() OR (aj_review_admin() AND last.id IS NOT NULL)
      ORDER BY (last.action='request') DESC NULLS LAST,c.created DESC`
+    if (!admin) {
+      const live = await authorizedTeams(
+        tx,
+        userId,
+        rows.map((r) => ({ ...r, role: 'owner' as const, about: '' })),
+        defaultPolicy,
+      )
+      return { admin, rows: rows.filter((r) => live.some((t) => t.id === r.id)) }
+    }
     return { admin, rows }
   })
 }

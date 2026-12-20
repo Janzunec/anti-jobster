@@ -1,3 +1,4 @@
+import { backfillOrganizations } from './orgs.mjs'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -79,13 +80,15 @@ async function prepare() {
     }
     console.log('Restricted pooled role, write, cross-account isolation and rollback verified.')
   }
-  if (publishableKey || secretKey) {
+  if (publishableKey || secretKey || process.env.AJ_CLERK_ORGS === 'enabled') {
     stage = 'live Clerk key pair required'
     check(/^pk_live_\S+$/.test(publishableKey) && /^sk_live_\S+$/.test(secretKey))
     stage = 'Clerk production instance verification'
     const instance = await createClerkClient({ secretKey, publishableKey }).instance.get()
     check(instance.environmentType === 'production')
     console.log('Clerk production instance confirmed via Backend API.')
+    stage = 'Clerk Organizations'
+    await backfillOrganizations()
   }
 }
 
@@ -98,7 +101,8 @@ async function smoke(db) {
     AND row_security_active('"Application"') AND row_security_active('"SeekerSetup"')
         AND row_security_active('aj_team') AND row_security_active('aj_member') AND row_security_active('aj_invite')
         AND row_security_active('aj_opening') AND row_security_active('aj_thread')
-        AND row_security_active('aj_message') AND row_security_active('aj_receipt') AS permitted FROM pg_roles WHERE rolname=current_user`)
+        AND row_security_active('aj_review_event') AND row_security_active('aj_card')
+        AND row_security_active('aj_block') AND row_security_active('aj_meter') AND row_security_active('aj_message') AND row_security_active('aj_receipt') AS permitted FROM pg_roles WHERE rolname=current_user`)
   check(checkRole.rows[0]?.permitted)
   const as = (identity) => db.query("SELECT set_config('app.user_id', $1, true)", [identity])
   await as(id)

@@ -478,8 +478,8 @@ export function Details({
   source,
   saved,
   toggle,
-  owned,
-  contact,
+  actions,
+  browseDirect,
   track,
   app,
   signal,
@@ -488,8 +488,8 @@ export function Details({
   available: boolean
   source?: Source
   saved: boolean
-  owned: boolean
-  contact: () => void
+  actions?: ReactNode
+  browseDirect?: () => void
   toggle: () => void
   track: () => void
   app?: Application
@@ -525,9 +525,11 @@ export function Details({
         </p>
         {!active && (
           <p className="notice">
-            {source?.status === 'live'
-              ? 'No longer listed in the latest feed. Your history is still here.'
-              : 'Availability unknown. Check the employer’s site.'}
+            {job.teamId
+              ? 'This posting isn’t available for new messages or applications. Your history is still here.'
+              : source?.status === 'live'
+                ? 'No longer listed in the latest feed. Your history is still here.'
+                : 'Availability unknown. Check the employer’s site.'}
           </p>
         )}
         <button className="textBtn" onClick={track}>
@@ -543,6 +545,18 @@ export function Details({
             team.
           </p>
         )}
+        {!job.teamId && (
+          <div className="notice">
+            This listing comes from an employer feed. The team isn’t connected to chat here. Apply on the
+            employer’s website.
+            {browseDirect && (
+              <button className="textBtn" onClick={browseDirect}>
+                <ChevronRight />
+                Browse jobs with messaging
+              </button>
+            )}
+          </div>
+        )}
         <h3>From the employer</h3>
         {(text || (available ? 'Loading description…' : job.summary)).split(/\n+/).map((line, i) => (
           <p
@@ -555,7 +569,7 @@ export function Details({
           </p>
         ))}
       </div>
-      <div className="modalFoot">
+      <div className={job.teamId ? 'modalFoot nativeFoot' : 'modalFoot'}>
         {(available || saved) && (
           <button className="btn" onClick={toggle}>
             <Heart fill={saved ? 'currentColor' : 'none'} />
@@ -563,11 +577,7 @@ export function Details({
           </button>
         )}
         {job.teamId ? (
-          active && (
-            <button className="btn yellow" disabled={owned} onClick={contact}>
-              {owned ? 'Your company' : 'Message team'} <ArrowUpRight />
-            </button>
-          )
+          actions
         ) : (
           <a className="btn yellow" href={job.url} rel="noreferrer noopener" target="_blank">
             {active ? 'View & apply' : 'Original listing'} <ArrowUpRight />

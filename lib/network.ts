@@ -30,6 +30,10 @@ export type Thread = Contact & {
   last: string
   updatedAt: string
   unread: boolean
+  appliedAt?: string | null
+  introduced?: boolean
+  pending?: boolean
+  companyCanSend?: boolean
   canReply: boolean
   blocked: boolean
 }
@@ -39,6 +43,7 @@ export type Message = {
   sentAt: string
   side: 'seeker' | 'company'
   lastRead?: boolean
+  application?: boolean
 }
 
 export class NetworkError extends Error {
@@ -66,4 +71,32 @@ export async function network<T>(
   if (!result.ok || !data)
     throw new NetworkError(result.status, data?.error || 'Check your connection and try again.')
   return data as T
+}
+
+export type Candidate = {
+  id: string
+  alias: string
+  headline: string
+  skills: string[]
+  evidence: string[]
+  threadId: string | null
+}
+export type VisibilityData = {
+  enabled: boolean
+  alias: string
+  headline: string
+  skills: string[]
+  version: number
+}
+export function validField(value: string): boolean {
+  return (
+    /^[\p{L}\p{M}\p{N} &/+.#(),’'–-]+$/u.test(value.trim()) &&
+    /\p{L}/u.test(value) &&
+    !/(?:\p{N}[ ().–-]*){4}|\p{L}\.[a-z]{2,}|www\.|https?:|@/iu.test(
+      value.replace(
+        /(?:node|next|vue|react|three|express)\.js\b|\basp\.net\b|(?:^|\s|\()\.net\b/gi,
+        'tech',
+      ),
+    )
+  )
 }

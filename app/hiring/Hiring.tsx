@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   ArrowLeftRight,
   ArrowRight,
+  BadgeCheck,
   BriefcaseBusiness,
   Building2,
   Check,
@@ -18,7 +19,7 @@ import {
   UserRound,
   UserRoundPlus,
   UsersRound,
-  X,
+  UserRoundSearch,
 } from 'lucide-react'
 import { modes, types } from '../../lib/changes'
 import {
@@ -29,6 +30,8 @@ import {
   type Opening,
   type Invite,
 } from '../../lib/network'
+import Dialog from './Dialog'
+import People from './People'
 import s from './Hiring.module.css'
 
 type Props = {
@@ -36,7 +39,7 @@ type Props = {
   team: Team | null
   onTeam: (team: Team) => void
   onPersonal: () => void
-  onInbox: () => void
+  onInbox: (threadId?: string) => void
   inviteToken?: string
 }
 type Command = Parameters<typeof network>[1]
@@ -196,7 +199,16 @@ function inviteCode(value: string) {
   return /^[\w-]{43}$/.test(token) ? token : null
 }
 
-type InvitePreview = { verified?: boolean; company: string; name: string; expiresAt: string }
+function CompanyStatus({ verified }: { verified?: boolean }) {
+  return verified ? (
+    <span className={s.verified}>
+      <BadgeCheck aria-hidden /> Verified company
+    </span>
+  ) : (
+    <span>Self-registered · Unverified company</span>
+  )
+}
+type InvitePreview = { company: string; name: string; expiresAt: string; verified?: boolean }
 function Join({ userId, onTeam, inviteToken }: Pick<Props, 'userId' | 'onTeam' | 'inviteToken'>) {
   const [link, setLink] = useState(inviteToken || '')
   const token = inviteCode(link.trim())
@@ -260,7 +272,9 @@ function Join({ userId, onTeam, inviteToken }: Pick<Props, 'userId' | 'onTeam' |
       ) : (
         <>
           <div className={s.profile}>
-            <small>{valid.verified ? 'Verified company' : 'Unverified company'}</small>
+            <small>
+              <CompanyStatus verified={valid.verified} />
+            </small>
             <h3>{valid.company}</h3>
             <p>
               Join as <strong>{valid.name}</strong> · Recruiter
@@ -268,8 +282,8 @@ function Join({ userId, onTeam, inviteToken }: Pick<Props, 'userId' | 'onTeam' |
             <small>Expires {new Date(valid.expiresAt).toLocaleString()}</small>
           </div>
           <p>
-            The owner sees this name on the team roster. You can only access assigned openings and their
-            conversations. Job seekers see replies from the company.
+            The owner sees this name on the team roster. You can find candidates and send messages for
+            your assigned openings. Job seekers see replies from the company.
           </p>
         </>
       )}
@@ -349,7 +363,7 @@ function Start({ userId, onPersonal, onTeam, inviteToken }: Props) {
           <form onSubmit={submit}>
             <fieldset className="fields" disabled={busy}>
               <p>
-                Create openings and invite recruiters. Companies are marked unverified. Imported job
+                Create openings and invite recruiters. New companies start as unverified. Imported job
                 listings stay separate.
               </p>
               <CompanyFields />
@@ -366,60 +380,6 @@ function Start({ userId, onPersonal, onTeam, inviteToken }: Props) {
         )}
       </div>
     </section>
-  )
-}
-
-function Dialog({
-  title,
-  close,
-  busy,
-  error,
-  children,
-}: {
-  title: string
-  close: () => void
-  busy: boolean
-  error: string
-  children: ReactNode
-}) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const dialog = ref.current!
-    dialog.showModal()
-    return () => dialog.close()
-  }, [])
-  useEffect(() => {
-    if (error) ref.current?.scrollTo(0, 0)
-  }, [error])
-  return (
-    <dialog
-      ref={ref}
-      aria-label={title}
-      className={s.dialog}
-      onCancel={(e) => {
-        e.preventDefault()
-        if (!busy) close()
-      }}
-    >
-      <div className="modalHead">
-        <h2>{title}</h2>
-        <button
-          type="button"
-          className="round"
-          aria-label="Dismiss dialog"
-          disabled={busy}
-          onClick={close}
-        >
-          <X />
-        </button>
-      </div>
-      {error && (
-        <div role="alert" className={s.error}>
-          {error}
-        </div>
-      )}
-      {children}
-    </dialog>
   )
 }
 
@@ -470,7 +430,7 @@ function Assignment({ members, current }: { members: Member[]; current?: string 
             </option>
           ))}
       </select>
-      <small>Recruiters can only see and reply to openings assigned to them.</small>
+      <small>Recruiters can find candidates and send messages for their assigned openings.</small>
     </label>
   )
 }
@@ -583,7 +543,15 @@ function Preview({ opening }: { opening: Opening }) {
 }
 
 type Show = (dialog: Popup | null) => void
-function Openings({ view, show, onInbox }: { view: TeamView; show: Show; onInbox: () => void }) {
+function Openings({
+  view,
+  show,
+  onInbox,
+}: {
+  view: TeamView
+  show: Show
+  onInbox: (threadId?: string) => void
+}) {
   const { team, openings, members } = view
   const owner = team.role === 'owner'
   const [filter, setFilter] = useState('')
@@ -687,7 +655,7 @@ function Openings({ view, show, onInbox }: { view: TeamView; show: Show; onInbox
                 ) : (
                   o.status === 'published' && (
                     <div className={s.controls}>
-                      <button className="textBtn" onClick={onInbox}>
+                      <button className="textBtn" onClick={() => onInbox()}>
                         <Mail /> Go to inbox
                       </button>
                     </div>
@@ -708,7 +676,7 @@ function Roster({ view, show }: { view: TeamView; show: Show }) {
       <div className={s.line}>
         <div>
           <h3>Team access</h3>
-          <small>Recruiters see assigned openings and their conversations.</small>
+          <small>Recruiters can find candidates and send messages for assigned openings.</small>
         </div>
         <button className="btn yellow" onClick={() => show({ kind: 'invite' })}>
           <UserRoundPlus />
@@ -780,12 +748,13 @@ function Roster({ view, show }: { view: TeamView; show: Show }) {
   )
 }
 
-function Dashboard({ userId, team, onInbox, onPersonal, onTeam }: Props & { team: Team }) {
+function Dashboard({ userId, team, onInbox, onTeam }: Props & { team: Team }) {
   const [view, setView] = useState<TeamView | null>(null)
   const [refresh, reload] = useState(0)
+  const reloadWorkspace = useCallback(() => reload((n) => n + 1), [])
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState('')
-  const [tab, select] = useState<'Openings' | 'Team' | 'Company'>('Openings')
+  const [tab, select] = useState<'People' | 'Openings' | 'Team' | 'Company'>('People')
   const [popup, open] = useState<Popup | null>(null)
   const [notice, setNotice] = useState('')
   const { busy, error, setError, send } = useRequest(userId)
@@ -915,7 +884,7 @@ function Dashboard({ userId, team, onInbox, onPersonal, onTeam }: Props & { team
                 <Pencil /> Edit
               </button>
             )}
-            <button className="btn yellow" onClick={onInbox}>
+            <button className="btn yellow" onClick={() => onInbox()}>
               <Mail /> Inbox
             </button>
           </div>
@@ -1024,7 +993,7 @@ function Dashboard({ userId, team, onInbox, onPersonal, onTeam }: Props & { team
           <>
             <p>
               Job seekers will see this opening from <strong>{view.team.name}</strong>, marked as{' '}
-              {view.team.verified ? 'a verified' : 'an unverified'} company.
+              {view.team.verified ? 'a verified company' : 'an unverified company'}.
             </p>
             <Preview opening={popup.opening} />
           </>,
@@ -1035,12 +1004,6 @@ function Dashboard({ userId, team, onInbox, onPersonal, onTeam }: Props & { team
   const owner = company.role === 'owner'
   return (
     <section className={s.dashboard} aria-label="Hiring workspace">
-      <div className={s.toolbar}>
-        <SwitchBack onPersonal={onPersonal} />
-        <button type="button" className="btn" onClick={onInbox}>
-          <Mail /> Inbox
-        </button>
-      </div>
       <div className={'panel ' + s.board}>
         <div className={s.heading}>
           <span className={s.badge}>
@@ -1049,20 +1012,7 @@ function Dashboard({ userId, team, onInbox, onPersonal, onTeam }: Props & { team
           <div>
             <p className={s.kicker}>{owner ? 'Company owner' : 'Recruiter'}</p>
             <h2>{company.name}</h2>
-            <span>
-              {company.verified ? (
-                '✓ Verified company'
-              ) : (
-                <>
-                  Self-registered · Unverified company{' '}
-                  {owner && (
-                    <a href="/review" className="textBtn">
-                      Request verification
-                    </a>
-                  )}
-                </>
-              )}
-            </span>
+            <CompanyStatus verified={company.verified} />
           </div>
           <button
             type="button"
@@ -1094,6 +1044,7 @@ function Dashboard({ userId, team, onInbox, onPersonal, onTeam }: Props & { team
             <div className={s.tabs} role="group" aria-label="Company workspace">
               {(
                 [
+                  ['People', UserRoundSearch],
                   ['Openings', BriefcaseBusiness],
                   ['Team', UsersRound],
                   ['Company', Building2],
@@ -1119,6 +1070,20 @@ function Dashboard({ userId, team, onInbox, onPersonal, onTeam }: Props & { team
               </div>
             )}
             <fieldset disabled={loading || busy} className={s.body} aria-busy={loading}>
+              {tab === 'People' && (
+                <People
+                  userId={userId}
+                  view={view}
+                  refresh={refresh}
+                  onInbox={onInbox}
+                  onReload={reloadWorkspace}
+                  onOpenings={() => select('Openings')}
+                  onCreate={() => {
+                    select('Openings')
+                    show({ kind: 'edit' })
+                  }}
+                />
+              )}
               {tab === 'Openings' && <Openings view={view} show={show} onInbox={onInbox} />}
               {owner && tab === 'Team' && <Roster view={view} show={show} />}
               {tab === 'Company' && (
@@ -1136,10 +1101,19 @@ function Dashboard({ userId, team, onInbox, onPersonal, onTeam }: Props & { team
                     {company.website && <p>{company.website}</p>}
                     <p className={s.long}>{company.about || 'No company description yet.'}</p>
                   </div>
-                  <small>
-                    Anti-Jobster hasn’t verified this company. Its workspace is separate from any
-                    listings imported from employer websites.
-                  </small>
+                  <div className={s.review}>
+                    <div>
+                      <CompanyStatus verified={company.verified} />
+                      <small>
+                        This workspace is separate from listings imported from employer websites.
+                      </small>
+                    </div>
+                    {owner && !company.verified && (
+                      <a className="btn" href="/review">
+                        <BadgeCheck aria-hidden /> Request verification
+                      </a>
+                    )}
+                  </div>
                 </>
               )}
             </fieldset>

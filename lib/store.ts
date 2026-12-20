@@ -34,6 +34,8 @@ export async function asSeeker<T>(id: string, task: (tx: Tx) => Promise<T>) {
         AND row_security_active('"Application"') AND row_security_active('"SeekerSetup"')
         AND row_security_active('aj_team') AND row_security_active('aj_member') AND row_security_active('aj_invite')
         AND row_security_active('aj_opening') AND row_security_active('aj_thread')
+        AND row_security_active('aj_review_event') AND row_security_active('aj_card')
+        AND row_security_active('aj_block') AND row_security_active('aj_meter')
         AND row_security_active('aj_message') AND row_security_active('aj_receipt') AS permitted
       FROM pg_roles WHERE rolname=current_user`
       if (!role?.permitted) throw Error('Restricted DB login required')
@@ -84,6 +86,8 @@ export async function writeChange(
   requestId?: string,
 ) {
   return asSeeker(userId, async (tx) => {
+    if (c.kind === 'filters')
+      await tx.$queryRaw`SELECT 1::int FROM pg_advisory_xact_lock(hashtextextended(${'card:' + userId},0))`
     if (!revision) await tx.seeker.createMany({ data: [{ userId }], skipDuplicates: true })
     const update = await tx.seeker.updateMany({
       where: { userId, revision },

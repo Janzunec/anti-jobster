@@ -12,12 +12,26 @@ const fixture = await compileFixture({
     contents: `
       import {createRoot} from 'react-dom/client'
       import Hiring from './app/hiring/Hiring'
+      import WorkspaceSwitch from './app/workspace-switch'
       const root=createRoot(document.querySelector('#root'))
       window.show=(userId, inviteToken, team=null) => root.render(
-        <Hiring userId={userId} team={team} inviteToken={inviteToken}
+        <main><header>Hiring</header><Hiring userId={userId} team={team} inviteToken={inviteToken}
           onTeam={t=>window.show(userId,undefined,t)}
-          onInbox={()=>window.entered='inbox'} onPersonal={()=>window.entered='personal'}/>
+          onInbox={threadId=>window.entered=threadId??'inbox'} onPersonal={()=>window.entered='personal'}/></main>
       )
+      window.shell=(team,hiring)=>{
+        const trigger=<WorkspaceSwitch team={team} hiring={hiring} onOpen={()=>window.entered='switch'}/>
+        root.render(<>
+          <aside><div className="brand">Anti-Jobster</div>{trigger}
+            <nav className="signedNav"><button>Inbox</button></nav>
+          </aside>
+          <main><header className="soundHeader">{trigger}<div className="tools">
+            <button type="button" className="soundSwitch">♫</button>
+            {hiring ? <div className="mobileAccount"><button>Account</button></div> :
+              <><button className="btn undo" aria-label="Undo">↺</button><button className="btn filters" aria-label="Filters">⚙</button></>}
+          </div></header></main>
+        </>)
+      }
     `,
     resolveDir: process.cwd(),
     loader: 'tsx',
@@ -49,6 +63,28 @@ const view = {
   invites: [],
 }
 const jobId = 'native-' + randomUUID()
+const secondJobId = 'native-' + randomUUID()
+const person = {
+  id: randomUUID(),
+  alias: 'River',
+  headline: 'Coach driver',
+  skills: ['Driving', 'Safety', 'Repair', 'Transit', 'Planning', 'Inspection', 'Navigation'],
+  evidence: ['Shared skill · Driving'],
+  threadId: null,
+}
+const contacted = {
+  id: randomUUID(),
+  alias: 'Blue',
+  headline: 'Driver',
+  skills: ['Training'],
+  evidence: [],
+  threadId: randomUUID(),
+}
+let candidates = [person, contacted]
+let denied = false,
+  failSend = true,
+  hold = false,
+  release
 const calls = []
 let failDraft = true
 await page.route('**/*', async (route) => {
@@ -56,7 +92,7 @@ await page.route('**/*', async (route) => {
   if (req.url() === origin + '/')
     return route.fulfill({
       contentType: 'text/html',
-      body: '<meta name="viewport" content="width=device-width, initial-scale=1"><main><header>Hiring</header><div id="root"></div></main>',
+      body: '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div>',
     })
   if (req.url() !== origin + '/api/network') return route.abort()
   const a = req.postDataJSON()
@@ -69,7 +105,12 @@ await page.route('**/*', async (route) => {
       return success(company)
     case 'preview':
       if (a.token === stale)
-        return success({ company: company.name, name: 'Alex', expiresAt: new Date(0).toISOString() })
+        return success({
+          company: company.name,
+          name: 'Alex',
+          verified: true,
+          expiresAt: new Date(0).toISOString(),
+        })
       return a.token === token
         ? success({ company: company.name, name: 'Alex', expiresAt: expiry })
         : fail('Invitation expired or revoked.')
@@ -81,6 +122,24 @@ await page.route('**/*', async (route) => {
           ? view
           : { ...view, team: { ...company, role: 'recruiter' }, members: [recruiter], invites: [] },
       )
+    case 'candidates': {
+      if (denied) return fail('Assignment removed.')
+      if (hold) {
+        hold = false
+        await new Promise((resolve) => {
+          release = resolve
+        })
+      }
+      return success({ candidates: a.jobId === jobId ? candidates : [] })
+    }
+    case 'outreach': {
+      if (failSend) {
+        failSend = false
+        return route.fulfill({ status: 503, json: { error: 'Please retry.' } })
+      }
+      person.threadId = randomUUID()
+      return success({ threadId: person.threadId })
+    }
     case 'saveOpening':
       if (failDraft) {
         failDraft = false
@@ -134,10 +193,15 @@ try {
   await page.addStyleTag({ content: fixture.outputFiles.find((f) => f.path.endsWith('.css')).text })
   await page.addScriptTag({ content: fixture.outputFiles.find((f) => f.path.endsWith('.js')).text })
   await page.evaluate(() => window.show('owner'))
+  await button('Job seeker view').click()
+  assert.equal(await page.evaluate(() => window.entered), 'personal')
   await label('Your display name').fill('Bea')
   await label('Company name').fill(company.name)
   await layout()
   await page.locator('form').getByRole('button', { name: 'Create company' }).click()
+  await expect(button('People')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { name: 'Find candidates' })).toBeVisible()
+  await expect(button('Job seeker view')).toHaveCount(0)
   await button('New opening').click()
   assert.deepEqual(calls[0], {
     kind: 'createTeam',
@@ -163,6 +227,12 @@ try {
   await expect(page.getByRole('alert')).toContainText('Could not save')
   await expect(label('Job title')).toHaveValue('Bus driver')
   await button('Save draft').click()
+  await button('People').click()
+  await button('View openings').click()
+  assert.equal(
+    calls.some((a) => a.kind === 'candidates'),
+    false,
+  )
   await button('Publish').click()
   assert.equal(
     calls.some((a) => a.kind === 'publish'),
@@ -170,6 +240,10 @@ try {
   )
   assert.deepEqual(view.openings[0].skills, ['Driving', 'Safety'])
   await button('Publish opening').click()
+  await button('People').click()
+  await expect(button('Message River')).toBeVisible()
+  await layout()
+  await button('Openings').click()
   await button('Close opening').click()
   await dialog.getByRole('button', { name: 'Close opening' }).click()
   await expect(button('Republish')).toBeVisible()
@@ -187,10 +261,24 @@ try {
   await expect(button(/Current assignment Alex/)).toBeVisible()
   await layout()
   await button('Company').click()
+  const review = page.getByRole('link', { name: 'Request verification' })
+  await expect(review).toHaveAttribute('href', '/review')
+  await layout()
   await button('Edit company').click()
   await label('Company name').fill('South Station')
   await button('Save company').click()
   await expect(page.getByRole('heading', { name: 'South Station', level: 2 })).toBeVisible()
+  company.verified = true
+  await button('Refresh workspace').click()
+  await expect(page.getByText('Verified company', { exact: true }).first()).toBeVisible()
+  await expect(review).toHaveCount(0)
+  await button('People').click()
+  await button('Message River').click()
+  await expect(dialog).toContainText('South Station · Verified company')
+  await button('Cancel').click()
+  company.verified = false
+  await button('Refresh workspace').click()
+  await expect(page.getByText('Self-registered · Unverified company')).toBeVisible()
   await button('Team').click()
   await button('Invite recruiter').click()
   await label('Recruiter’s display name').fill('Chris')
@@ -220,6 +308,7 @@ try {
   await label('Invitation link').fill(origin + '/#invite=' + stale)
   await expect(page.getByRole('alert')).toContainText('This invitation has expired')
   await expect(button('Accept invitation')).toBeDisabled()
+  await expect(page.getByText('Verified company', { exact: true })).toBeVisible()
   await page.evaluate((t) => window.show('recruiter', t), token)
   await expect(page.getByText('Join as Alex · Recruiter')).toBeVisible()
   await expect(page.getByText('South Station')).toBeVisible()
@@ -229,24 +318,144 @@ try {
     ['preview', 'preview', 'preview'],
   )
   await button('Accept invitation').click()
-  await expect(button('View City bus driver')).toBeVisible()
-  assert.deepEqual(calls.slice(-2), [
+  await expect(button('People')).toHaveAttribute('aria-pressed', 'true')
+  const role = page.getByRole('combobox', { name: 'Published opening' })
+  const search = page.getByRole('searchbox', { name: 'Search people' })
+  const focus = () => page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(button('Message River')).toBeVisible()
+  assert.deepEqual(calls.slice(-3), [
     { kind: 'join', token },
     { kind: 'team', teamId: company.id },
+    { kind: 'candidates', teamId: company.id, jobId },
   ])
+  await expect(role).toHaveValue(jobId)
+  await expect(page.getByRole('article', { name: 'River' })).toContainText('Shared skill · Driving')
+  await layout()
+  await button('+1 skill').click()
+  await expect(page.getByText('Navigation', { exact: true })).toBeVisible()
+  await button('Show fewer').click()
+  await search.fill('COACH safety Navigation')
+  await expect(page.getByRole('article')).toHaveCount(1)
+  await expect(page.getByText('Navigation', { exact: true })).toBeVisible()
+  await search.fill('NoSuchSkill')
+  await button('Clear search').click()
+  await button('Open conversation with Blue').click()
+  assert.equal(await page.evaluate(() => window.entered), contacted.threadId)
+  await button('Message River').click()
+  await expect(dialog).toContainText('South Station · Unverified company')
+  await expect(dialog).toContainText('City bus driver')
+  const message = page.getByRole('textbox', { name: 'First message', exact: true })
+  const send = button('Send introduction')
+  await message.fill('    ')
+  await expect(send).toBeDisabled()
+  await expect(message).toHaveAttribute('maxlength', '1200')
+  await layout()
+  const body = 'Would you like to hear about our Berlin route?'
+  await message.fill(body)
+  assert.equal(
+    calls.some((a) => a.kind === 'outreach'),
+    false,
+  )
+  await send.click()
+  await expect(dialog.getByRole('alert')).toContainText('Please retry')
+  await expect(message).toHaveValue(body)
+  await send.click()
+  await expect(dialog).toHaveCount(0)
+  assert.equal(await page.evaluate(() => window.entered), person.threadId)
+  const attempts = calls.filter((a) => a.kind === 'outreach')
+  assert.equal(attempts.length, 2)
+  assert.equal(typeof attempts[0].requestId, 'string')
+  assert.deepEqual(attempts[1], attempts[0])
+  assert.deepEqual(attempts[0], {
+    kind: 'outreach',
+    candidateId: person.id,
+    teamId: company.id,
+    jobId,
+    body,
+    requestId: attempts[0].requestId,
+  })
+  await focus()
+  await expect(button('Open conversation with River')).toBeVisible()
+  // Revoking consent or losing an assignment clears both the profile and unsent message.
+  person.threadId = null
+  await focus()
+  await button('Message River').click()
+  await message.fill('Unsaved text')
+  candidates = [contacted]
+  await focus()
+  await expect(dialog).toHaveCount(0)
+  await expect(button('Message River')).toHaveCount(0)
+  candidates = [person, contacted]
+  await focus()
+  await button('Message River').click()
+  await expect(message).toHaveValue('')
+  denied = true
+  await focus()
+  await expect(page.getByRole('alert')).toContainText('Assignment removed')
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('article')).toHaveCount(0)
+  denied = false
+  view.openings.push({ ...view.openings[0], id: secondJobId, title: 'Inspector' })
+  await button('Refresh workspace').first().click()
+  await expect(button('Message River')).toBeVisible()
+  hold = true
+  await focus()
+  await expect.poll(() => typeof release).toBe('function')
+  await role.selectOption(secondJobId)
+  await expect(page.getByText('No profiles to show yet')).toBeVisible()
+  release()
+  await button('Refresh people').click()
+  await expect(page.getByRole('article')).toHaveCount(0)
+  await role.selectOption(jobId)
+  await expect(button('Message River')).toBeVisible()
+  await button('Company').click()
+  await expect(review).toHaveCount(0)
+  await button('Openings').click()
+  await expect(button('View City bus driver')).toBeVisible()
   for (const name of ['New opening', 'Edit', 'Close opening', 'Team'])
     await expect(button(name)).toHaveCount(0)
   await button('View City bus driver').click()
   await expect(dialog).toContainText('Drive a local bus')
   await expect(dialog.getByRole('button', { name: 'Edit' })).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await button('Go to inbox').click()
+  await button('Go to inbox').first().click()
   assert.equal(await page.evaluate(() => window.entered), 'inbox')
-  await button('Job seeker view').click()
-  assert.equal(await page.evaluate(() => window.entered), 'personal')
+  view.openings = []
+  await button('Refresh workspace').click()
+  await button('People').click()
+  await expect(button('Check assignments')).toBeVisible()
+  const longName = 'A'.repeat(90)
+  for (const width of [320, 390, 880, 881, 1360]) {
+    await page.setViewportSize({ width, height: 760 })
+    for (const [team, hiring, name] of [
+      [null, false, 'Personal'],
+      [null, true, 'Hiring'],
+      [{ ...company, name: longName }, true, longName],
+    ]) {
+      await page.evaluate(([t, h]) => window.shell(t, h), [team, hiring])
+      const trigger = button('Switch workspace, ' + name)
+      await expect(trigger).toHaveCount(1)
+      await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
+      await trigger.click()
+      assert.equal(await page.evaluate(() => window.entered), 'switch')
+      const box = await trigger.boundingBox()
+      assert.ok(box.width >= 116 && box.height >= 44)
+      const parent = await trigger.evaluate((el) => el.parentElement.tagName)
+      assert.equal(parent, width <= 880 ? 'HEADER' : 'ASIDE')
+      if (width <= 880) {
+        assert.ok(box.width <= width * 0.42 + 0.5)
+        const tools = await page.locator('.tools').boundingBox()
+        assert.ok(box.x + box.width <= tools.x && tools.x + tools.width <= width)
+        await expect(button(hiring ? 'Account' : 'Filters')).toBeVisible()
+      }
+      await expect(button('Inbox')).toBeVisible()
+      if (team)
+        assert.ok(await trigger.locator('strong').evaluate((el) => el.scrollWidth > el.clientWidth))
+    }
+  }
   assert.deepEqual(errors, [])
   console.log(
-    'Hiring fixture passed at 1360px and 320px. Company setup, drafts, publishing, permissions, assignments, invite previews and explicit acceptance checked.',
+    'Hiring fixture passed at 1360px and 320px, workspace switching from 320px through 1360px. Checked company, openings, recruiter access, invitation previews, People filters, private outreach retries and stale results.',
   )
 } finally {
   await browser.close()

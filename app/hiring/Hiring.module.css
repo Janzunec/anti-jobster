@@ -31,7 +31,6 @@
   width: 17px;
   height: 17px;
 }
-.toolbar,
 .line,
 .heading,
 .hero,
@@ -45,7 +44,42 @@
 .board,
 .welcome {
   overflow: hidden;
+}
+.welcome {
   margin-top: 16px;
+}
+.review {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 15px;
+}
+.review > div {
+  flex: 1 1 270px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.review small {
+  margin-top: 5px;
+}
+.verified,
+.heading > div > span.verified {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  width: fit-content;
+  font-size: 13px;
+  font-weight: 750;
+  border-radius: 9px;
+  background: #d6f9e6;
+  color: #154e37;
+}
+.verified svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.4px;
 }
 .hero,
 .heading {
@@ -342,6 +376,12 @@
 .dialog {
   overflow-wrap: anywhere;
 }
+.dialog h2 {
+  min-width: 0;
+}
+.dialog :global(.round) {
+  flex-shrink: 0;
+}
 .dialog input,
 .dialog textarea,
 .dialog select {
@@ -369,13 +409,12 @@
   .dashboard {
     padding: 14px 14px 28px;
   }
-  .toolbar {
-    padding-inline: 2px;
-  }
   .board,
   .welcome {
-    margin-top: 10px;
     border-radius: 19px;
+  }
+  .welcome {
+    margin-top: 10px;
   }
   .hero,
   .heading {
@@ -460,8 +499,16 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+@media (max-width: 445px) {
+  .tabs button svg {
+    display: none;
+  }
+}
 @media (max-width: 380px) {
-  .tabs button svg,
+  .tabs button {
+    font-size: 13px;
+    padding-inline: 2px;
+  }
   .avatar {
     display: none;
   }
