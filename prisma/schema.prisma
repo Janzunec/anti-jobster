@@ -1,0 +1,59 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Choice {
+  save
+  pass
+}
+
+enum Stage {
+  applied
+  interviewing
+  offer
+  rejected
+  withdrawn
+}
+
+model Seeker {
+  userId       String        @id @db.VarChar(128)
+  lastRequest  String?       @db.Uuid
+  revision     Int           @default(0)
+  headline     String        @default("") @db.VarChar(100)
+  skills       String[]      @default([])
+  preferences  Json          @default("{}")
+  choices      Decision[]
+  applications Application[]
+  updatedAt    DateTime      @updatedAt
+}
+
+model Decision {
+  userId    String   @db.VarChar(128)
+  jobId     String   @db.VarChar(128)
+  owner     Seeker   @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  choice    Choice
+  snapshot  Json?
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, jobId])
+  @@index([userId, updatedAt(sort: Desc)])
+}
+
+model Application {
+  userId    String   @db.VarChar(128)
+  jobId     String   @db.VarChar(128)
+  owner     Seeker   @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  snapshot  Json
+  stage     Stage
+  notes     String   @default("") @db.VarChar(2000)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, jobId])
+  @@index([userId, updatedAt(sort: Desc)])
+}
