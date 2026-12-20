@@ -50,10 +50,12 @@ export default function Privacy() {
         </p>
         <p>
           Company names, descriptions and websites can be shown publicly with published jobs. Company
-          profiles are self-registered and unverified. A company owner can manage openings, see the team
-          roster and create or revoke recruiter invitations. The first signed-in person who accepts a
-          valid invitation joins as a recruiter. Share the link privately. We keep its digest on the
-          server and may hold the link in your browser tab for up to 15 minutes while you sign in.
+          profiles start unverified. A platform reviewer may verify the company after checking
+          representation. Review evidence and decisions are kept privately for the company owner and
+          platform reviewer. A company owner can manage openings, see the team roster and create or
+          revoke recruiter invitations. The first signed-in person who accepts a valid invitation joins
+          as a recruiter. Share the link privately. We keep its digest on the server and may hold the
+          link in your browser tab for up to 15 minutes while you sign in.
         </p>
         <p>
           When you choose to start a conversation, we store the display name you enter, the role,

@@ -92,7 +92,7 @@ const digest = (token: string) => createHash('sha256').update(token).digest('hex
 async function lock(tx: Tx, key: string) {
   await tx.$queryRaw`SELECT 1::int FROM pg_advisory_xact_lock(hashtextextended(${key},0))`
 }
-const teamQuery = sql`SELECT c.id,c.name,c.about,c.website,m.role FROM aj_team c
+const teamQuery = sql`SELECT c.id,c.name,c.about,c.website,c.verified,m.role FROM aj_team c
    JOIN aj_member m ON m.team_id=c.id AND m.user_id=aj_actor()`
 async function membership(tx: Tx, id: string) {
   const [team] = await tx.$queryRaw<Team[]>(sql`${teamQuery} WHERE c.id=${id}::uuid`)
@@ -196,6 +196,7 @@ function inboxScope(teamId?: string) {
     : sql`t.seeker=aj_actor()`
 }
 const threadQuery = sql`SELECT t.id,t.team_id AS "companyId",t.job_id AS "jobId",t.company,t.title,t.alias,
+ COALESCE((SELECT c.verified FROM aj_team c WHERE c.id=t.team_id AND c.name=t.company),false) verified,
  last.body AS "last",last.sent AS "updatedAt",t.blocked,NOT t.blocked AS "canReply",
  EXISTS(SELECT FROM aj_message incoming WHERE incoming.thread_id=t.id AND
     incoming.side=CASE WHEN t.seeker=aj_actor() THEN 'company' ELSE 'seeker' END AND incoming.seq>coalesce(r.seq,0)) AS unread
@@ -308,7 +309,10 @@ async function mailbox(
 export function runAction(userId: string, a: Action) {
   return asSeeker(userId, async (tx) => {
     if (a.kind === 'teams')
-      return { teams: await tx.$queryRaw<Team[]>(sql`${teamQuery} ORDER BY c.created,c.id`) }
+      return {
+        reviewer: userId === process.env.AJ_PLATFORM_ADMIN_ID,
+        teams: await tx.$queryRaw<Team[]>(sql`${teamQuery} ORDER BY c.created,c.id`),
+      }
     if (['contact', 'send', 'createTeam', 'join'].includes(a.kind)) await lock(tx, 'user:' + userId)
     if (a.kind === 'createTeam') {
       const [count] = await tx.$queryRaw<
@@ -325,7 +329,7 @@ export function runAction(userId: string, a: Action) {
       const hash = digest(a.token)
       await tx.$queryRaw`SELECT set_config('app.invite_digest',${hash},true)`
       const [link] = await tx.$queryRaw<{ company: string; name: string; expiresAt: string }[]>`
-       SELECT c.name AS company,i.name,i.expires AS "expiresAt" FROM aj_invite i JOIN aj_team c ON c.id=i.team_id
+       SELECT c.verified,c.name AS company,i.name,i.expires AS "expiresAt" FROM aj_invite i JOIN aj_team c ON c.id=i.team_id
        WHERE i.digest=${hash} AND i.expires>now() AND NOT EXISTS
          (SELECT FROM aj_member m WHERE m.user_id=aj_actor() AND m.team_id=i.team_id)`
       return link || invalidLink()

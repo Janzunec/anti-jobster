@@ -196,7 +196,7 @@ function inviteCode(value: string) {
   return /^[\w-]{43}$/.test(token) ? token : null
 }
 
-type InvitePreview = { company: string; name: string; expiresAt: string }
+type InvitePreview = { verified?: boolean; company: string; name: string; expiresAt: string }
 function Join({ userId, onTeam, inviteToken }: Pick<Props, 'userId' | 'onTeam' | 'inviteToken'>) {
   const [link, setLink] = useState(inviteToken || '')
   const token = inviteCode(link.trim())
@@ -260,7 +260,7 @@ function Join({ userId, onTeam, inviteToken }: Pick<Props, 'userId' | 'onTeam' |
       ) : (
         <>
           <div className={s.profile}>
-            <small>Unverified company</small>
+            <small>{valid.verified ? 'Verified company' : 'Unverified company'}</small>
             <h3>{valid.company}</h3>
             <p>
               Join as <strong>{valid.name}</strong> · Recruiter
@@ -1023,8 +1023,8 @@ function Dashboard({ userId, team, onInbox, onPersonal, onTeam }: Props & { team
           'Publish opening',
           <>
             <p>
-              Job seekers will see this opening from <strong>{view.team.name}</strong>, marked as an
-              unverified company.
+              Job seekers will see this opening from <strong>{view.team.name}</strong>, marked as{' '}
+              {view.team.verified ? 'a verified' : 'an unverified'} company.
             </p>
             <Preview opening={popup.opening} />
           </>,
@@ -1049,7 +1049,20 @@ function Dashboard({ userId, team, onInbox, onPersonal, onTeam }: Props & { team
           <div>
             <p className={s.kicker}>{owner ? 'Company owner' : 'Recruiter'}</p>
             <h2>{company.name}</h2>
-            <span>Self-registered · Unverified company</span>
+            <span>
+              {company.verified ? (
+                '✓ Verified company'
+              ) : (
+                <>
+                  Self-registered · Unverified company{' '}
+                  {owner && (
+                    <a href="/review" className="textBtn">
+                      Request verification
+                    </a>
+                  )}
+                </>
+              )}
+            </span>
           </div>
           <button
             type="button"

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  BadgeCheck,
   ArrowUpRight,
   Moon,
   BriefcaseBusiness,
@@ -400,7 +401,21 @@ export function Listing({
           </span>
         )}
       </div>
-      {job.teamId && <span className="directBadge">Message team · Unverified company</span>}
+      {job.teamId && (
+        <span
+          className="directBadge"
+          style={job.verified ? { background: '#a7f1cf', alignItems: 'center', gap: 6 } : undefined}
+        >
+          {job.verified ? (
+            <>
+              <BadgeCheck />
+              Verified company
+            </>
+          ) : (
+            'Message team · Unverified company'
+          )}
+        </span>
+      )}
       <h2 className={job.title.length > 38 ? 'longTitle' : ''}>{job.title}</h2>
       <div className="where">
         <MapPin />
@@ -521,8 +536,11 @@ export function Details({
         </button>
         {job.teamId && (
           <p className="notice">
-            Self-registered company. We haven’t verified its identity or website. Don’t send money,
-            financial information or identity documents. Saving doesn’t contact this team.
+            {job.verified
+              ? 'Anti-Jobster checked this company’s identity. Always review the terms of a job.'
+              : 'Self-registered company. We haven’t verified its identity or website.'}{' '}
+            Don’t send money, financial information or identity documents. Saving doesn’t contact this
+            team.
           </p>
         )}
         <h3>From the employer</h3>

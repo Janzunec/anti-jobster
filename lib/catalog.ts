@@ -13,13 +13,14 @@ export async function published(id?: string): Promise<Posting[]> {
     const rows = await tx.$queryRaw<
       (Pick<Job, 'id' | 'title' | 'mode' | 'salary' | 'type' | 'company' | 'location' | 'skills'> & {
         teamId: string
+        verified:boolean
         about: string
         website: string
         description: string
         published: Date
       })[]
     >(Prisma.sql`SELECT j.id,j.team_id AS "teamId",j.title,j.mode,j.salary,j.type,j.location,j.skills,
-     j.published,j.description,c.name AS company,c.about,c.website FROM aj_opening j
+     j.published,j.description,c.verified,c.name AS company,c.about,c.website FROM aj_opening j
      JOIN aj_team c ON c.id=j.team_id WHERE j.status='published'
      ${id ? Prisma.sql`AND j.id=${id}` : Prisma.empty} ORDER BY j.published DESC,j.id`)
     return rows.map(({ published, description, about, website, ...j }) => ({
@@ -32,7 +33,7 @@ export async function published(id?: string): Promise<Posting[]> {
       description: [
         description,
         about && 'About the company\n' + about,
-        website && 'Company website (unverified)\n' + website,
+        website && 'Company website\n' + website,
       ]
         .filter(Boolean)
         .join('\n\n'),

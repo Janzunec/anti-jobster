@@ -174,6 +174,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
   const [setup, setSetup] = useState<SetupData | null>(null)
   const [setupOpen, editSetup] = useState(false)
   const [teams, setTeams] = useState<Team[]>([])
+  const [reviewer, setReviewer] = useState(false)
   const [team, setTeam] = useState<Team | null>(null)
   const [contact, setContact] = useState<Contact | null>(null)
   const [invite, setInvite] = useState('')
@@ -250,12 +251,13 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
       setUnavailable(false)
       Promise.all([
         fetchSetup(guard.signal),
-        network<{ teams: Team[] }>(userId, { kind: 'teams' }, guard.signal),
+        network<{ teams: Team[]; reviewer?: boolean }>(userId, { kind: 'teams' }, guard.signal),
       ])
         .then(([data, result]) => {
           if (guard.signal.aborted) return
           setSetup(data)
           setTeams(result.teams)
+          setReviewer(!!result.reviewer)
           if (token || handoff.current) return
           if (data.shouldOnboard && data.step === 0 && result.teams.length) {
             setTeam(result.teams[0])
@@ -312,7 +314,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
     }
     open('Workspaces')
     try {
-      const data = await network<{ teams: Team[] }>(userId, { kind: 'teams' })
+      const data = await network<{ teams: Team[]; reviewer?: boolean }>(userId, { kind: 'teams' })
       setTeams(data.teams)
     } catch {
       notify('Couldn’t update your workspaces. Try again.')
@@ -504,7 +506,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
             <h3>{j.title}</h3>
             <span>
               {j.company} · {j.location}
-              {j.teamId ? ' · Unverified company' : ''}
+              {j.teamId ? (j.verified ? ' · Verified company' : ' · Unverified company') : ''}
             </span>
             {stale && <small>{stale}</small>}
           </div>
@@ -671,6 +673,11 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
             <ChevronDown />
           </button>
         )}
+        {reviewer && (
+          <a href="/review" className="textBtn reviewNav">
+            Company review
+          </a>
+        )}
         {nav}
         {inHiring ? (
           <section className="recents">
@@ -705,7 +712,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
                   <Logo company={j.company} direct={!!j.teamId} />
                   <div>
                     <strong>
-                      {j.teamId ? 'Unverified · ' : ''}
+                      {j.teamId ? (j.verified ? 'Verified · ' : 'Unverified · ') : ''}
                       {j.company}
                     </strong>
                     <small>{j.title}</small>
@@ -959,6 +966,11 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
                 )}
                 {signed && (
                   <div className="profileLinks">
+                    {reviewer && (
+                      <a href="/review" className="btn yellow">
+                        Company review
+                      </a>
+                    )}
                     <button onClick={reviewSetup} disabled={status !== 'ready'}>
                       <Sparkles />
                       <span>
@@ -1128,7 +1140,12 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
                   return
                 }
                 navigate('Inbox')
-                setContact({ jobId: target.id, title: target.title, company: target.company })
+                setContact({
+                  jobId: target.id,
+                  title: target.title,
+                  company: target.company,
+                  verified: target.verified,
+                })
               }}
               app={tracked}
               signal={ranked.find((r) => r.job.id === target.id)?.reasons || []}

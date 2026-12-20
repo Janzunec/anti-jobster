@@ -1,5 +1,6 @@
 export type Job = {
   teamId?: string
+  verified?: boolean
   id: string
   company: string
   source: string

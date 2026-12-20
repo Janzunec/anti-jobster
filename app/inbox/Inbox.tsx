@@ -396,8 +396,9 @@ function Introduction({
         <div className={styles.caution}>
           <ShieldAlert aria-hidden />
           <p>
-            <strong>Unverified company.</strong> Avoid sharing sensitive details. A message starts a
-            conversation and does not submit an application.
+            <strong>{contact.verified ? 'Verified company.' : 'Unverified company.'}</strong> Avoid
+            sharing sensitive details. A message starts a conversation and does not submit an
+            application.
           </p>
         </div>
         <Composer userId={userId} contact={contact} onSent={onSent} />
@@ -586,7 +587,7 @@ function Conversation({
         ) : (
           <>
             <ShieldAlert aria-hidden />
-            Unverified company · You appear as {thread.alias}
+            {thread.verified ? 'Verified company' : 'Unverified company'} · You appear as {thread.alias}
           </>
         )}
       </div>

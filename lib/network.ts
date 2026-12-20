@@ -1,4 +1,5 @@
 export type Team = {
+  verified?: boolean
   id: string
   name: string
   website: string
@@ -21,7 +22,7 @@ export type Opening = {
 }
 export type Invite = { id: string; name: string; expiresAt: string }
 export type TeamView = { team: Team; members: Member[]; openings: Opening[]; invites: Invite[] }
-export type Contact = { jobId: string; title: string; company: string }
+export type Contact = { verified?: boolean; jobId: string; title: string; company: string }
 export type Thread = Contact & {
   id: string
   companyId: string

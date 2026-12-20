@@ -13,6 +13,8 @@ export const config = {
     '/',
     '/api/state',
     '/api/setup',
+    '/api/review',
+    '/review',
     '/api/network',
     '/sign-in(.*)',
     '/sign-up(.*)',

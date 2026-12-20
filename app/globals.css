@@ -1860,3 +1860,14 @@ input[type='checkbox'] {
     padding: 14px;
   }
 }
+
+.reviewNav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+@media (max-width: 880px) {
+  .reviewNav {
+    display: none;
+  }
+}
