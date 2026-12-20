@@ -479,6 +479,7 @@ export function Details({
   saved,
   toggle,
   actions,
+  owned,
   browseDirect,
   track,
   app,
@@ -489,6 +490,7 @@ export function Details({
   source?: Source
   saved: boolean
   actions?: ReactNode
+  owned: boolean
   browseDirect?: () => void
   toggle: () => void
   track: () => void
@@ -532,11 +534,18 @@ export function Details({
                 : 'Availability unknown. Check the employer’s site.'}
           </p>
         )}
-        <button className="textBtn" onClick={track}>
-          <BriefcaseBusiness />
-          {app ? 'Update application' : 'I applied · Log application'}
-        </button>
-        {job.teamId && (
+        {owned ? (
+          <p className="notice">
+            This is your team’s job. You can’t apply to or message your own team. Open the team inbox for
+            candidate conversations.
+          </p>
+        ) : (
+          <button className="textBtn" onClick={track}>
+            <BriefcaseBusiness />
+            {app ? 'Update application' : 'I applied · Log application'}
+          </button>
+        )}
+        {job.teamId && !owned && (
           <p className="notice">
             {job.verified
               ? 'Anti-Jobster checked this company’s identity. Always review the terms of a job.'

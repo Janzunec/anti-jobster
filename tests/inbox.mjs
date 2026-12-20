@@ -15,7 +15,7 @@ const fixture = await compileFixture({
       function App(props){
         const unread=useUnread(props.userId, props.team?.id)
         const leave=()=>window.trackExit ? window.exited=true : root.unmount()
-        return <><output style={{position:"fixed",right:20,top:25}} id="badge">{unread}</output><Inbox {...props} onExit={leave} onDiscover={()=>window.discoveries++}/></>
+        return <><output style={{position:"fixed",right:20,top:25}} id="badge">{unread}</output><Inbox {...props} onExit={leave} onDiscover={()=>window.discoveries++} onTeamInbox={props.ownsPost ? ()=>window.teamOpens++ : undefined}/></>
       }
       window.showInbox=props=>root.render(<App {...props}/>)
     `,
@@ -168,12 +168,17 @@ try {
   await page.evaluate(() => {
     window.trackExit = true
     window.discoveries = 0
+    window.teamOpens = 0
   })
   await show({ userId: 'one', directCount: 0 })
   await expect(page.getByText(/No direct jobs are available/)).toBeVisible()
   await page.setViewportSize({ width: 320, height: 568 })
   await expect(button('Browse jobs')).toBeInViewport({ ratio: 1 })
   await button('Browse jobs').click()
+  await show({ userId: 'one', directCount: 0, ownsPost: true })
+  await expect(page.getByText(/Only your hiring team/)).toBeVisible()
+  await button('Open team inbox').click()
+  assert.equal(await page.evaluate(() => window.teamOpens), 1)
   await page.setViewportSize({ width: 1350, height: 850 })
   await show({ userId: 'one', directCount: 2 })
   await expect(page.getByText(/Open a job in Direct posts/)).toBeVisible()

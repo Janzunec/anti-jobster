@@ -155,16 +155,26 @@ function DeckCard({
     </article>
   )
 }
-function Account({ database, invite }: { database: boolean; invite: boolean }) {
+function Account({ database, invite, intent }: { database: boolean; invite: boolean; intent?: Intent }) {
   return (
     <div className="fields">
-      <h2>{invite ? 'Join a hiring team' : 'Give your scrolling a job.'}</h2>
+      <h2>
+        {invite
+          ? 'Join a hiring team'
+          : intent === 'apply'
+            ? 'Sign in to apply'
+            : intent === 'message'
+              ? 'Sign in to message the team'
+              : 'Give your scrolling a job.'}
+      </h2>
       <p>
         {invite
           ? 'Sign in or create your account to check the company, recruiter role and invitation before joining.'
-          : database
-            ? 'Sign in to pick up where you left off. Guest activity stays in this tab and isn’t transferred.'
-            : 'Account sync needs a database connection. Changes in this preview last only until you reload or switch accounts.'}
+          : intent
+            ? 'We’ll bring you back to this role after sign-in. You’ll review what to share before sending anything. Guest saves won’t transfer.'
+            : database
+              ? 'Sign in to pick up where you left off. Guest activity stays in this tab and isn’t transferred.'
+              : 'Account sync needs a database connection. Changes in this preview last only until you reload or switch accounts.'}
       </p>
       <SignInButton mode="modal">
         <button className="btn ink">
@@ -203,6 +213,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
   const [contact, setContact] = useState<Contact | null>(null)
   const [invite, setInvite] = useState('')
   const handoff = useRef('')
+  const [guestIntent, setGuestIntent] = useState<Intent>()
   const [attempt, loadAgain] = useState(0)
   const [unavailable, setUnavailable] = useState(false)
   const [direct, setDirect] = useState(false)
@@ -406,6 +417,10 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
     () => jobs.filter((j) => j.teamId && !teams.some((t) => t.id === j.teamId)),
     [jobs, teams],
   )
+  const ownPostTeams = useMemo(
+    () => teams.filter((t) => jobs.some((j) => j.teamId === t.id)),
+    [teams, jobs],
+  )
   const needContacts = !!(
     directJobs.length ||
     target?.teamId ||
@@ -529,6 +544,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
           JSON.stringify({ jobId: j.id, intent, until: Date.now() + 900000 }),
         )
       } catch {}
+      setGuestIntent(intent)
       history.replaceState(null, '', '/#opening=' + j.id)
       open('Account')
       return
@@ -989,6 +1005,14 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
             initialThreadId={initialThreadId}
             onDiscover={browseDirect}
             directCount={directJobs.length}
+            onTeamInbox={
+              !team && ownPostTeams.length === 1
+                ? () => {
+                    setTeam(ownPostTeams[0])
+                    inbox()
+                  }
+                : undefined
+            }
             onExit={() => navigate(team ? 'Hiring' : 'Discover')}
           />
         ) : page === 'Discover' ? (
@@ -1285,6 +1309,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
           close={() => {
             if (popup === 'Account' && (invite || location.hash.startsWith('#opening='))) {
               forgetInvite()
+              setGuestIntent(undefined)
               try {
                 sessionStorage.removeItem('aj-intent')
               } catch {}
@@ -1316,10 +1341,13 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
           {popup === 'Account' && (
             <div
               onClick={(e) => {
-                if ((e.target as HTMLElement).closest('button')) open(null)
+                if ((e.target as HTMLElement).closest('button')) {
+                  setGuestIntent(undefined)
+                  open(null)
+                }
               }}
             >
-              <Account database={database} invite={!!invite} />
+              <Account database={database} invite={!!invite} intent={guestIntent} />
             </div>
           )}
           {popup === 'Filters' && <FilterForm initial={f} apply={filters} />}
@@ -1364,6 +1392,7 @@ function Shell({ userId, clerk, database }: Props & { userId: string | null }) {
               available={byId.has(target.id)}
               source={failure ? undefined : sourceFor(target)}
               toggle={toggle}
+              owned={teams.some((t) => t.id === target.teamId)}
               actions={directActions(target, true)}
               browseDirect={directJobs.length ? browseDirect : undefined}
               app={tracked}

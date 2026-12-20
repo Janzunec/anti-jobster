@@ -44,6 +44,7 @@ type Props = {
   contact?: Contact | null
   initialThreadId?: string
   directCount?: number
+  onTeamInbox?: () => void
   onDiscover?: () => void
   onExit: () => void
 }
@@ -196,9 +197,10 @@ function Illustration() {
 function EmptyMailbox({
   team,
   directCount,
+  onTeamInbox,
   onDiscover,
   onExit,
-}: Pick<Props, 'team' | 'directCount' | 'onDiscover' | 'onExit'>) {
+}: Pick<Props, 'team' | 'directCount' | 'onTeamInbox' | 'onDiscover' | 'onExit'>) {
   const noPosts = directCount === 0
   const discover = !team && onDiscover
   return (
@@ -217,6 +219,18 @@ function EmptyMailbox({
             Applications and questions about your jobs will appear here. You can also introduce your team
             to candidates who opted in, then follow up once they reply.
           </p>
+        ) : noPosts && onTeamInbox ? (
+          <>
+            <p>
+              Only your hiring team has direct jobs here right now. You can’t apply to or message your
+              own team.
+            </p>
+            <p>Open the team inbox for questions and applications from candidates.</p>
+            <button type="button" className="btn ink" onClick={onTeamInbox}>
+              <Mail aria-hidden />
+              Open team inbox
+            </button>
+          </>
         ) : (
           <>
             <p>
@@ -758,7 +772,16 @@ function Conversation({
   )
 }
 
-function Mailbox({ userId, team, contact, initialThreadId, onExit, onDiscover, directCount }: Props) {
+function Mailbox({
+  userId,
+  team,
+  contact,
+  initialThreadId,
+  onExit,
+  onDiscover,
+  directCount,
+  onTeamInbox,
+}: Props) {
   const { data, error, refresh, clear } = useMailboxQuery<{ threads: Thread[] }>(
     userId,
     'inbox',
@@ -815,7 +838,13 @@ function Mailbox({ userId, team, contact, initialThreadId, onExit, onDiscover, d
   if (!open && data && !error && !threads.length) {
     return (
       <div className={styles.frame} ref={frame}>
-        <EmptyMailbox team={team} directCount={directCount} onDiscover={onDiscover} onExit={onExit} />
+        <EmptyMailbox
+          onTeamInbox={onTeamInbox}
+          team={team}
+          directCount={directCount}
+          onDiscover={onDiscover}
+          onExit={onExit}
+        />
       </div>
     )
   }
