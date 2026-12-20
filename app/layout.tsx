@@ -1,5 +1,5 @@
 import { ClerkProvider } from '@clerk/nextjs'
-import { clerkConfigured } from '../lib/session'
+import { clerkConfigured, clerkProxy } from '../lib/session'
 import '@fontsource-variable/dm-sans/wght.css'
 import '@fontsource-variable/bricolage-grotesque/wght.css'
 import '@fontsource/kalam/latin-700.css'
@@ -17,6 +17,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {clerkConfigured ? (
           <ClerkProvider
             appearance={{ variables: { colorPrimary: '#201e21', borderRadius: '14px' } }}
+            proxyUrl={clerkProxy}
+            signInUrl="/sign-in"
+            signUpUrl="/sign-up"
             afterSignOutUrl="/"
           >
             {children}

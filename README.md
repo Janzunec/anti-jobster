@@ -15,7 +15,7 @@ Open [localhost on port 3210](http://localhost:3210/). Use this exact hostname f
 
 - Public discovery needs internet access to employer boards. There are no bundled mock listings. The archive has no account keys or database credentials.
 - Fresh installs run as guests until Clerk is configured. Guest activity stays in memory in this tab, disappears on reload or account switch, and never merges into another person's account.
-- If Clerk is connected but `DATABASE_URL` is absent, sign-in works and the app labels the session as temporary. When a configured database fails, the interface reports a sync error and offers a retry. There is no filesystem or browser database fallback.
+- If Clerk is connected but both supported database configurations are absent, sign-in works and the app labels the session as temporary. When a configured database fails, the interface reports a sync error and offers a retry. There is no filesystem or browser database fallback.
 - The workspace preview has a temporary Clerk development instance. Keep the local `.env.local` and `.clerk/` private. The source archive deliberately excludes them.
 
 ## Using the app
@@ -40,10 +40,22 @@ Clerk middleware verifies the session. Server handlers use [auth()](https://cler
 
 ## Configure Neon and Vercel
 
+### Vercel Marketplace setup used by Anti-Jobster
+
+The [production app](https://anti-jobster.vercel.app) uses the Next.js preset with the repository root and the default npm build. Production alone is connected to two dedicated resources. No keys belong in the repository or logs.
+
+- The [Clerk integration](https://clerk.com/docs/guides/development/integrations/platforms/vercel-marketplace) supplies the live pair. During deployment the build checks both key types and calls the Clerk Backend API to confirm a production instance. For a stable Vercel subdomain, the SDK proxies the Clerk Frontend API at `/__clerk`. Include the base path and descendants in the middleware matcher. Verify the proxy on Clerk's Domains page after publishing that route. Use the in-app sign-in and sign-up pages since the [hosted Account Portal is unavailable on this hostname](https://clerk.com/docs/guides/development/migrating/vercel#choose-your-production-domain).
+- The Neon connection uses the prefix `AJNEON` with sensitive production variables. The production build uses the unpooled URL to deploy Prisma migrations and create a restricted login once. It verifies the pooled login, reads and writes across all three tables, denial of cross-user reads and changes, and denial with no identity. The probe rolls back. Failed checks stop the build.
+- The application uses `anti_jobster_app` on the pooler. Its password is derived in memory by HMAC-SHA256 with a dedicated label, pool hostname and database name under the integration-managed random password. The provider also supplies owner credentials to the server environment. Protect all access to this project and its release code. The request path never connects as the owner. For separate secret scopes use the independent setup below.
+- Before rotating the managed password or changing the pool hostname, coordinate rotation of the restricted login during maintenance. The installer will leave an existing role alone. A mismatched login blocks release. Keep previews on separate resources and review migrations for backwards compatibility before pushing to main.
+- For production readiness, confirm the signed-out state endpoint rejects requests, `/api/health` reports storage ready, sign-in and sign-up pages load, and the employer feed is current. Review provider quotas, employer reuse terms, and retention and deletion procedures before inviting a wider audience.
+
+### Independent runtime and migration secrets
+
 Use a dedicated database and separate development, preview and production environments. [Neon roles](https://neon.com/docs/manage/roles) created with SQL can be restricted to the required grants. [Prisma PostgreSQL setup](https://www.prisma.io/docs/orm/v7/core-concepts/supported-databases/postgresql) describes the two connection strings.
 
 1. In a trusted migration shell, set `DIRECT_URL` to the **direct, unpooled** TLS connection for a schema owner that can create roles. The Prisma CLI reads the shell or a private `.env` file through dotenv. It does not automatically use Next's `.env.local`. Run `npm run db:deploy`. Both SQL migrations are versioned in `prisma/migrations`. They create tables, constraints, a NOLOGIN grant group, forced row-level security and the retry identifier.
-2. Connect with psql as the administrator to that database. Create a restricted login using SQL. Set the password interactively to keep it out of SQL history. Do this once per environment, choosing a distinct name if necessary.
+2. Connect as the administrator. Follow the [Neon restricted login procedure](https://neon.com/docs/manage/roles#create-a-restricted-role-without-exposing-its-password) to create a dedicated restricted role, grant it membership as shown below, and enable its login. For a standalone PostgreSQL test instance that supports psql password setup, the following commands also work.
 
 ```sql
 CREATE ROLE anti_jobster_app LOGIN INHERIT NOCREATEDB NOCREATEROLE;
@@ -53,12 +65,13 @@ GRANT anti_jobster_member TO anti_jobster_app;
 
 3. Use the **pooled** Neon connection with this restricted login in `DATABASE_URL` for the application. Keep the provider's TLS parameters and encode special characters in credentials. Remove `DIRECT_URL` from the web runtime. Never give the runtime login a privileged role, table ownership, or permission to bypass RLS. The adapter opens at most three connections per warm function instance.
 4. For local account sync, put the pooled URL in `.env.local` and restart. For Vercel, import the source root as a Next.js project. Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, and the restricted `DATABASE_URL` in the relevant [environment](https://vercel.com/docs/environment-variables/managing-environment-variables). Use `npm ci` and the default [build command](https://vercel.com/docs/builds/configure-a-build) `npm run build`. Apply future migrations in a separate trusted release step before updating the runtime. Never point preview deployments at production user data.
-5. Before a public launch, test the actual Neon pooler, Clerk production domain, HTTPS callbacks, application links, quotas, employer reuse terms, and an account deletion and retention procedure. No deployment, hosted database, background scraper or production credentials are included.
+5. Leave the managed AJNEON variables unset for this option. Configure no production secrets in previews.
 
 ## API and isolation
 
 | Route | Behavior |
 | --- | --- |
+| `GET /api/health` | Public coarse Clerk configuration and restricted database readiness, without account records |
 | `GET /api/jobs` | Public summaries and per-board timestamps, counts, and status |
 | `GET /api/jobs?id=…` | Full normalized description for a single listing |
 | `GET /api/state` | Verified caller's profile, settings, decisions, tracked applications, revision, and entitlement result |
@@ -90,7 +103,7 @@ The ranker receives job information, user-entered preferences and activity. It d
 
 ### Measured locally
 
-All 31 automated checks passed with isolated PostgreSQL 16, including cross-user writes, missing identities, pooled connection reuse, rollback and retries. The production build passed desktop and mobile Chrome tests at eight viewport sizes. The signed-in browser test used Clerk development and isolated PostgreSQL. Hosted Neon and Vercel were not exercised.
+All 34 automated checks passed with isolated PostgreSQL 16, including cross-user writes, missing identities, pooled connection reuse, rollback and retries. The production build passed desktop and mobile Chrome tests at eight viewport sizes. The signed-in browser test used Clerk development and isolated PostgreSQL. The Vercel build separately verified the live Clerk instance and a rolled-back isolation check on the Neon pooler. The local sign-in exercise does not establish production delivery of verification emails.
 
 The public sample had 1,044 roles from 11 feeds, with 1,035 after initial deduplication. On this Mac, local re-ranking took 2.40 ms at p95 across 100 measured changes after warmup. A separate production Chrome run measured 17.8 ms at p95 from button click to the next animation-frame opportunity, with the next role present and zero additional catalog requests across 70 measured changes. That timing excludes database acknowledgement and does not measure physical display latency.
 

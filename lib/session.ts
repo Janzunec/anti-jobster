@@ -9,6 +9,14 @@ export const clerkConfigured = allowClerk({
   targetEnv: process.env.VERCEL_TARGET_ENV,
 })
 
+// The Marketplace instance on the stable Vercel subdomain uses same-origin FAPI.
+export const clerkProxy =
+  clerkConfigured &&
+  process.env.VERCEL_ENV === 'production' &&
+  process.env.VERCEL_PROJECT_PRODUCTION_URL?.endsWith('.vercel.app')
+    ? '/__clerk'
+    : undefined
+
 export async function seekerSession() {
   if (!clerkConfigured) return null
   const { userId, isAuthenticated, has } = await auth()
